@@ -1,0 +1,317 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/Actor.h"
+#include "InputActionValue.h"
+#include "Blueprint/UserWidget.h"
+#include "BeachCampaign.h"
+#include "BeachDefense.generated.h"
+
+class UCameraComponent;
+class UStaticMeshComponent;
+class USphereComponent;
+class UProjectileMovementComponent;
+class UPointLightComponent;
+class UInputAction;
+class UInputMappingContext;
+class UMaterialInterface;
+
+UCLASS(Blueprintable)
+class ISLAND_API ABeachTurret : public APawn
+{
+    GENERATED_BODY()
+public:
+    ABeachTurret();
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> YawPivot;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> PitchPivot;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UCameraComponent> Camera;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> Muzzle;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UPointLightComponent> Flash;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<UInputMappingContext> Mapping;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) bool bUseBlueprintInput = false;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<UInputAction> LookAction;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<UInputAction> FireAction;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<UInputAction> ZoomAction;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<UInputAction> RestartAction;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class ABeachProjectile> ProjectileClass;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<class USoundBase> FireSound;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Sensitivity = 0.55f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float FireInterval = 0.16f;
+    UFUNCTION(BlueprintCallable) void ApplyAim(FVector2D MouseDelta);
+    UFUNCTION(BlueprintCallable) bool CanFire() const;
+    UFUNCTION(BlueprintCallable) FVector CalculateAimPoint() const;
+    UFUNCTION(BlueprintCallable) void SpawnRound(FVector AimPoint);
+    UFUNCTION(BlueprintCallable) void ShowMuzzleFlash();
+    void NotifyHit(float RemainingHealth,bool bKilled);
+    float HitFeedbackUntil=0;
+    float HitTargetHealth=0;
+    bool bLastHitKilled=false;
+    UFUNCTION(BlueprintCallable, BlueprintImplementableEvent) void AimInput(FVector2D MouseDelta);
+    UFUNCTION(BlueprintCallable, BlueprintImplementableEvent) void FireInput();
+protected:
+    virtual void BeginPlay() override;
+    virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    virtual void Tick(float DeltaSeconds) override;
+private:
+    bool TraceAim(FHitResult& Hit) const;
+    void Look(const FInputActionValue& Value);
+    void Fire(const FInputActionValue& Value);
+    void Zoom(const FInputActionValue& Value);
+    void EndZoom(const FInputActionValue& Value);
+    void RestartMatch(const FInputActionValue& Value);
+    void PauseKey();
+    void UseWine();
+    void UseSpicy();
+    void UseFire();
+    void UseBirds();
+    void UseSupply(EBeachSupply Supply);
+    float NextShot = 0;
+    float FlashUntil = 0;
+    bool bZoom = false;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> FlashMesh;
+};
+
+UCLASS(Blueprintable)
+class ISLAND_API ABeachProjectile : public AActor
+{
+    GENERATED_BODY()
+public:
+    ABeachProjectile();
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USphereComponent> Collision;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> Tracer;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UProjectileMovementComponent> Movement;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<UMaterialInterface> ImpactMaterial;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<class USoundBase> HitSound;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) float Damage = 34;
+    UFUNCTION(BlueprintCallable) bool DamageEnemy(AActor* Target);
+    void ResolveAirHit(AActor* Target,const FHitResult& Hit);
+    UFUNCTION(BlueprintCallable) void PlaceImpact(const FHitResult& Hit);
+    UFUNCTION(BlueprintCallable) void FinishImpact();
+    UFUNCTION(BlueprintImplementableEvent) void ResolveHit(AActor* Target, const FHitResult& Hit);
+protected:
+    virtual void BeginPlay() override;
+private:
+    UFUNCTION() void OnHit(UPrimitiveComponent* Component, AActor* Other, UPrimitiveComponent* OtherComponent, FVector Impulse, const FHitResult& Hit);
+    bool bResolved = false;
+};
+
+UCLASS(Blueprintable)
+class ISLAND_API ABeachEnemy : public ACharacter
+{
+    GENERATED_BODY()
+public:
+    ABeachEnemy();
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UTextRenderComponent> HostileMarker;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) EBeachEnemyKind Kind = EBeachEnemyKind::Soldier;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> MountBody;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> MountDetails;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class USkeletalMeshComponent> WingedMount;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UPoseableMeshComponent> MountedRider;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Health = 68;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Speed = 260;
+    UPROPERTY(BlueprintReadOnly) float MaxHealth=68.f;
+    float ContactDamage=10.f;
+    UFUNCTION(BlueprintCallable) void ConfigureKind(EBeachEnemyKind NewKind);
+    void ConfigureAirDifficulty(float InHealth,float InSpeed,float InDamage);
+    bool IsResolved() const { return bResolved; }
+    UFUNCTION(BlueprintPure) bool IsAirborne() const { return Kind==EBeachEnemyKind::Dragonfly; }
+    FVector GetAimLocation() const;
+    FVector GetAirHitAimLocation(FName Zone) const;
+    UFUNCTION(BlueprintCallable) void ApproachDefence(float DeltaSeconds);
+    UFUNCTION(BlueprintCallable) void CheckReachedDefence();
+    UFUNCTION(BlueprintCallable) bool ReduceHealth(float Damage);
+    UFUNCTION(BlueprintCallable) void Die();
+    UFUNCTION(BlueprintImplementableEvent) void ReceiveShot(float Damage);
+    UFUNCTION(BlueprintImplementableEvent) void Advance(float DeltaSeconds);
+    virtual float TakeDamage(float Damage, struct FDamageEvent const& Event, AController* InstigatorController, AActor* DamageCauser) override;
+protected:
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    virtual void Tick(float DeltaSeconds) override;
+private:
+    bool bResolved = false;
+    float NextWebTime = 0;
+    UPROPERTY() TArray<TObjectPtr<UPrimitiveComponent>> AirHitVolumes;
+    void CreateAirHitVolumes();
+    FVector AirDeathVelocity=FVector::ZeroVector;
+    bool bAirCrashLanded=false;
+    FVector GroundDeathLocation=FVector::ZeroVector;
+    FRotator GroundDeathRotation=FRotator::ZeroRotator;
+    float GroundDeathElapsed=0;
+    float NextProgressCheck=0;
+    float LastGroundProgress=0;
+    double BestGroundDistance=1.e12;
+    int32 GroundRecoveryAttempts=0;
+    void CheckGroundProgress();
+};
+
+UCLASS(Blueprintable)
+class ISLAND_API ABeachWebShot : public AActor
+{
+    GENERATED_BODY()
+public:
+    ABeachWebShot();
+    void Initialize(APawn* InTarget);
+protected:
+    virtual void Tick(float DeltaSeconds) override;
+private:
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Web;
+    UPROPERTY() TObjectPtr<APawn> Target;
+};
+
+UCLASS(Blueprintable)
+class ISLAND_API ABeachBirdEffect : public AActor
+{
+    GENERATED_BODY()
+public:
+    ABeachBirdEffect();
+    void Initialize(const FVector& End);
+protected:
+    virtual void Tick(float DeltaSeconds) override;
+private:
+    UPROPERTY() TObjectPtr<class USkeletalMeshComponent> Bird;
+    FVector StartLocation=FVector::ZeroVector;
+    FVector EndLocation=FVector::ZeroVector;
+    float Elapsed=0;
+};
+
+UCLASS(Blueprintable)
+class ISLAND_API ABeachGameMode : public AGameModeBase
+{
+    GENERATED_BODY()
+public:
+    ABeachGameMode();
+    virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) TSubclassOf<ABeachEnemy> EnemyClass;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) TMap<EBeachEnemyKind,TSubclassOf<ABeachEnemy>> EnemyVariants;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<UBeachPauseWidget> PauseWidgetClass;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class UBeachStatusWidget> StatusWidgetClass;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class ABeachIntroDirector> IntroDirectorClass;
+    UPROPERTY(BlueprintReadOnly) bool bCombatActive = false;
+    UPROPERTY(BlueprintReadOnly) bool bAirCombat = false;
+    UPROPERTY(BlueprintReadOnly) int32 Stage = 1;
+    UPROPERTY(BlueprintReadOnly) bool bPausedByMenu = false;
+    UPROPERTY(BlueprintReadOnly) float WebUntil = 0;
+    UPROPERTY(BlueprintReadOnly) float FrenzyUntil = 0;
+    UPROPERTY(BlueprintReadOnly) FString SupplyMessage;
+    UPROPERTY(BlueprintReadOnly) int32 Kills = 0;
+    UPROPERTY(BlueprintReadOnly) int32 Wave = 0;
+    UPROPERTY(BlueprintReadOnly) int32 ActiveEnemies = 0;
+    UPROPERTY(BlueprintReadOnly) int32 Remaining = 0;
+    UPROPERTY(BlueprintReadOnly) float Health = 100;
+    UPROPERTY(BlueprintReadOnly) bool bFinished = false;
+    UPROPERTY(BlueprintReadOnly) bool bVictory = false;
+    UPROPERTY(BlueprintReadOnly) float NextWaveTime = 0;
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) int32 TotalWaves = 3;
+    UFUNCTION(BlueprintCallable) void BeginCombat();
+    UFUNCTION(BlueprintCallable) void BeginAirCombat();
+    UFUNCTION(BlueprintCallable) void EndCombatForTravel();
+    UFUNCTION(BlueprintCallable) void TogglePauseMenu();
+    UFUNCTION(BlueprintCallable) void ReturnToMenu();
+    UFUNCTION(BlueprintCallable) void UseSupply(EBeachSupply Supply);
+    UFUNCTION(BlueprintCallable) void ApplyWebDebuff();
+    UFUNCTION(BlueprintPure) float FireIntervalScale() const;
+    UFUNCTION(BlueprintPure) float RoundDamageScale() const;
+    FTransform GetStationTransform(int32 Station) const;
+    UFUNCTION(BlueprintCallable) void RestartDefence();
+    UFUNCTION(BlueprintCallable) void UpdateWaves();
+    UFUNCTION(BlueprintCallable) void ReportEnemy(bool bKilled);
+    void ResolveWaveEnemy(ABeachEnemy* Enemy,bool bKilled);
+    void ReportLostEnemy(ABeachEnemy* Enemy);
+    bool RecoverGroundEnemy(ABeachEnemy* Enemy,int32 Attempt);
+    UFUNCTION(BlueprintCallable) void EndMatchResult(bool bWon);
+    UFUNCTION(BlueprintImplementableEvent) void WaveTick();
+protected:
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+private:
+    bool bIntroInitialized = false;
+    bool bCampaignStarted = false;
+    float MessageUntil = 0;
+    UPROPERTY() TObjectPtr<UBeachPauseWidget> PauseWidget;
+    EBeachEnemyKind ChooseEnemyKind() const;
+    void StartNextSegment();
+    void SetSupplyMessage(const FString& Text);
+    void PerformFirestorm();
+    void PerformBirdStrike();
+    float CombatStartTime = 0;
+    UPROPERTY() TObjectPtr<class ABeachIntroDirector> IntroDirector;
+    void InitializeIntro();
+    float NextSpawnTime = 0;
+    TMap<TWeakObjectPtr<ABeachEnemy>,EBeachEnemyKind> LiveEnemies;
+    TArray<EBeachEnemyKind> RequeuedKinds;
+    bool FindGroundSpawn(const APawn* Pawn,float ForwardDistance,float Lateral,float Radius,float HalfHeight,const AActor* Ignore,FVector& Result) const;
+    void RefreshLiveEnemies();
+    int32 SpawnIndex = 0;
+#if !UE_BUILD_SHIPPING
+    bool bDemo = false;
+    bool bVerifyView = false;
+    int32 VerifyShotCount = 0;
+    void TickDemo();
+    bool bMountCombatCheck = false;
+    bool bAirZoneTest = false;
+    bool bWaveRecoveryTest = false;
+    bool bDisplacedTestAnt = false;
+    bool bLostTestAnt = false;
+    TWeakObjectPtr<ABeachEnemy> RecoveryTestAnt;
+    TWeakObjectPtr<ABeachEnemy> CrashObservation;
+    float CrashObservedAt=0;
+    int32 CrashScreenshots=0;
+    TSet<EBeachEnemyKind> CapturedMountKinds;
+    TWeakObjectPtr<ABeachEnemy> ObservedMount;
+    float MountObservationTime = 0;
+    bool bMountPreview = false;
+    int32 MountPreviewFrame = 0;
+    float MountPreviewAt = 0;
+    ABeachEnemy* PreviewMount=nullptr;
+    class ACameraActor* PreviewCamera=nullptr;
+    void TickMountPreview();
+#endif
+};
+
+UCLASS()
+class ISLAND_API UBeachStatusWidget : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    UFUNCTION(BlueprintCallable) void UpdateScore();
+    UFUNCTION(BlueprintCallable) void UpdateIntegrity();
+    UFUNCTION(BlueprintCallable) void UpdateSupplies();
+    UFUNCTION(BlueprintCallable) void UpdateResult();
+    UFUNCTION(BlueprintImplementableEvent) void RefreshStatus();
+protected:
+    virtual void NativeConstruct() override;
+    virtual void NativeTick(const FGeometry& Geometry, float DeltaSeconds) override;
+private:
+    UFUNCTION() void RestartFromButton();
+    UFUNCTION() void MenuFromResult();
+    bool bShowingResult = false;
+};
+
+UCLASS()
+class ISLAND_API ABeachHUD : public AHUD
+{
+    GENERATED_BODY()
+public:
+    virtual void BeginPlay() override;
+    virtual void DrawHUD() override;
+    void SetBattleHUDVisible(bool bVisible);
+private:
+    UPROPERTY() TObjectPtr<UBeachStatusWidget> Status;
+};
+
+
+
+
+
+
+
+
+
+
+
+
