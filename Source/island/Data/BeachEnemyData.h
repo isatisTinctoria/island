@@ -23,6 +23,7 @@ public:
     float runtimeSpeed = 0.f;
     float contactDamage = 0.f;
     bool bDead = false;
+    bool bResolved = false;
 
     void Initialize() override
     {
@@ -39,6 +40,7 @@ public:
         runtimeSpeed = this->config->MoveSpeed;
         contactDamage = this->config->ContactDamage;
         bDead = false;
+        bResolved = false;
     }
 
     void ReloadDataByData() override
@@ -59,8 +61,36 @@ public:
 
     void OnDestroy() override
     {
+        bResolved = true;
         bDead = true;
         hp = 0.f;
+    }
+
+    /**
+     * Replaces the config-derived combat values with an encounter-specific
+     * tuning snapshot. Used before BeginPlay for scaled air waves.
+     */
+    void ConfigureRuntimeStats(float InHealth, float InSpeed, float InDamage)
+    {
+        maxHp = FMath::Max(0.f, InHealth);
+        hp = maxHp;
+        runtimeSpeed = FMath::Max(0.f, InSpeed);
+        contactDamage = FMath::Max(0.f, InDamage);
+        bDead = bResolved = false;
+    }
+
+    /**
+     * Marks the enemy as terminally handled by the combat flow.
+     * Killed enemies are also forced to zero health.
+     */
+    void MarkResolved(bool bKilled)
+    {
+        bResolved = true;
+        if (bKilled)
+        {
+            hp = 0.f;
+            bDead = true;
+        }
     }
 
     /**
@@ -69,7 +99,7 @@ public:
      */
     bool ApplyDamage(float Damage)
     {
-        if (bDead || Damage <= 0.f)
+        if (bDead || bResolved || Damage <= 0.f)
         {
             return bDead;
         }

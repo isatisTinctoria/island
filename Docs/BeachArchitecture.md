@@ -1,8 +1,8 @@
 # 海岛防御架构基础层
 
-当前分支 `dev-0.1.0` 的状态是“基础框架完成，玩法迁移尚未开始”。旧的
-GameMode、敌人 Actor、UI 和蓝图生成逻辑仍在驱动现有游戏；新框架只在
-会话启动时创建配置、注册处理器和逻辑入口，不改变旧玩法的数值。
+当前分支 `dev-0.1.0` 的状态是“基础框架完成，敌人数据迁移试点完成”。
+敌人 Actor 已持有并驱动 `TBeachEnemyData`，世界生成、波次推进、奖励和
+其余 UI 仍由旧 GameMode/Widget 驱动；炮台、炮弹、经济与序章尚未迁移。
 
 ## 分层与命名
 
@@ -100,23 +100,38 @@ GameMode::EndPlay()
 
 ## 已接入
 
-- 五个现有敌人被定义为不可变 `FBeachEnemyConfig`，数值与原表一致。
+- 五个现有敌人被定义为不可变 `FBeachEnemyConfig`，旧的 `FBeachEnemySpec`
+  静态表已删除，运行时奖励、图鉴、速度和伤害均从 Config/Data 读取。
 - `TBeachEnemyData<FBeachEnemyConfig>` 实现完整生命周期，包含
-  `hp/maxHp/runtimeSpeed/contactDamage/bDead` 和 `ApplyDamage()`。
+  `hp/maxHp/runtimeSpeed/contactDamage/bDead/bResolved`、`ApplyDamage()`、
+  `ConfigureRuntimeStats()` 和 `MarkResolved()`。
 - `ApplyDamage()` 提交血量后发布 `FBeachHealthChangedEvent`；这是后续 UI
-  订阅的第一条数据事件。
+  订阅的第一条数据事件。`ABeachHUD` 已通过该事件更新命中反馈，不再由
+  炮台/炮弹直接写 HUD 字段。
+- `ABeachEnemy` 公共成员 `data` 持有 `TUniquePtr<TBeachEnemyData<FBeachEnemyConfig>>`。
+  `ConfigureKind()` 通过 `UBeachDataSubsystem` 的 Handler 创建并绑定 Data，
+  `BeginPlay()` 读取 `data->runtimeSpeed`，`EndPlay()` 调用 Handler 销毁。
+- 旧组件的 `Health`、`Speed`、`MaxHealth`、`ContactDamage` 字段已从
+  `ABeachEnemy` 删除；只有 Blueprint 兼容用的 `GetHealth()`/`GetMaxHealth()`
+  只读 getter。`BP_Enemy` 的 `ReceiveShot -> ReduceHealth -> Die` 接口保持可用。
+- `UBeachLogicCluster::ApplyEnemyDamage()` 是敌人伤害的逻辑层入口；
+  `ReduceHealth()` 优先通过它写入 Data。当前它只负责调用 Data 的扣血方法，
+  击杀奖励和波次推进仍在 GameMode，下一步继续迁移。
 - `UBeachDataSubsystem` 在游戏实例启动时自动创建配置和处理器。
 - `ABeachGameMode::BeginPlay()` 创建 `UBeachLogicCluster`，并在 `EndPlay`
   关闭它。
 
 ## 尚未迁移
 
-- `ABeachEnemy` 仍使用原有生命/速度字段和静态表；新敌人 Data 尚未挂到它上面。
-- 炮台、炮弹、波次、战役状态、玩家、经济、序章和存档仍走旧逻辑。
-- UI 仍然在 Tick 中拉取旧状态，尚未订阅新事件中心。
-- `UBeachLogicCluster` 目前只有生命周期入口，尚无战斗、波次、经济子模块。
-- `BeachBuildCommandlet` 与旧蓝图仍引用旧 Actor 和字段。
+- 炮台、炮弹的伤害/命中规则仍在旧 Actor 中；`ABeachEnemy` 死亡表现与
+  `ABeachGameMode::ResolveWaveEnemy` 的奖励、扣血、波次推进还未搬到 Logic。
+- 玩家、商店、图鉴解锁、序章和存档仍走旧逻辑（奖励金额与图鉴展示已读 Config）。
+- `UBeachStatusWidget` 仍然在 Tick 中拉取旧 GameMode/Profile 状态；目前只有
+  Canvas HUD 的命中反馈改成了事件订阅。
+- `UBeachLogicCluster` 只有生命周期和敌人扣血入口，尚无波次、经济和流程子模块。
+- `BeachBuildCommandlet` 已不再写入旧敌人数值字段，图标来源也改为新 Config；
+  但 Blueprint Actor 类名、生成入口和运行时表现对象命名仍保持旧结构。
 
-下一步应按纵向切片迁移：先让一个敌人 Object 持有 `TBeachEnemyData`，所有
-读写经由 Handler/LogicCluster，再把 `HealthChanged` 接到 HUD，最后将五类
-敌人及波次逻辑迁入新框架。
+下一步应迁移炮台与炮弹（使用 Config/Data/Logic 的命中结算），随后将
+`ResolveWaveEnemy` 的奖励、基地扣血、波次推进迁入 LogicCluster，最后
+把 `UBeachStatusWidget` 与菜单改成事件订阅，并迁移玩家/经济数据。

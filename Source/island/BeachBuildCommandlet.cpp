@@ -1,6 +1,7 @@
 #include "BeachBuildCommandlet.h"
 #include "BeachDefense.h"
 #include "BeachIntro.h"
+#include "Config/BeachEnemyConfig.h"
 #if WITH_EDITOR
 #include "FileHelpers.h"
 #include "Engine/StaticMeshActor.h"
@@ -737,15 +738,14 @@ namespace
             Compile(BP);
             auto* ClassDefault=CastChecked<ABeachEnemy>(BP->GeneratedClass->GetDefaultObject());
             ClassDefault->Kind=static_cast<EBeachEnemyKind>(I);
-            const auto& Spec=BeachEnemySpec(ClassDefault->Kind);
-            ClassDefault->Health=Spec.Health; ClassDefault->Speed=Spec.Speed;
             SaveAsset(BP);
             Classes.Add(static_cast<EBeachEnemyKind>(I),BP->GeneratedClass.Get());
         }
         CampaignSkin();
         TArray<UTexture2D*> ItemIcons,EnemyIcons;
         for (int32 I=0;I<4;++I) ItemIcons.Add(ImportCampaignIcon(*BeachSupplySpec(static_cast<EBeachSupply>(I)).Icon));
-        for (int32 I=0;I<5;++I) EnemyIcons.Add(ImportCampaignIcon(*BeachEnemySpec(static_cast<EBeachEnemyKind>(I)).Icon));
+        const TArray<TUniquePtr<FBeachEnemyConfig>> EnemyConfigs=FBeachEnemyConfig::CreateDefaultConfigs();
+        for (int32 I=0;I<5;++I) EnemyIcons.Add(ImportCampaignIcon(*EnemyConfigs[I]->IconName));
         auto* SkinIcon=ImportCampaignIcon(TEXT("T_SkinCloth"));
         auto* Pause=NewWidgetBP(UBeachPauseWidget::StaticClass(),TEXT("WBP_Pause"));
         if (!Pause) return false;
@@ -1268,8 +1268,6 @@ int32 UBeachBuildCommandlet::Main(const FString& Params)
 #endif
     return 0;
 }
-
-
 
 
 

@@ -42,3 +42,13 @@ UBeachDataSubsystem* UBeachLogicCluster::GetDataSubsystem() const
 {
     return DataSubsystem.Get();
 }
+
+bool UBeachLogicCluster::ApplyEnemyDamage(TBeachEnemyData<FBeachEnemyConfig>& EnemyData, float Damage)
+{
+    if (!bInitialized)
+    {
+        return EnemyData.bDead;
+    }
+
+    return EnemyData.ApplyDamage(Damage);
+}

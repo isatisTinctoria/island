@@ -1,5 +1,6 @@
 #include "BeachIntro.h"
 #include "BeachDefense.h"
+#include "System/BeachDataSubsystem.h"
 
 #include "Animation/AnimationAsset.h"
 #include "Blueprint/WidgetTree.h"
@@ -113,7 +114,12 @@ void UBeachTravelSession::SaveProfile()
 void UBeachTravelSession::RecordKill(EBeachEnemyKind Kind)
 {
     if (!Profile) return;
-    Profile->Gold+=BeachEnemySpec(Kind).Coins;
+    const TBeachEnemyDataHandler* Handler=nullptr;
+    if (const UBeachDataSubsystem* DataSubsystem=GetSubsystem<UBeachDataSubsystem>())
+        Handler=DataSubsystem->GetEnemyDataHandler();
+    const FBeachEnemyConfig* EnemyConfig=Handler?Handler->GetConfig(BeachEnemyConfigId(Kind)):nullptr;
+    if (!EnemyConfig) return;
+    Profile->Gold+=EnemyConfig->GoldReward;
     ++Profile->EnemyKills[static_cast<int32>(Kind)];
     SaveProfile();
 }
@@ -1030,6 +1036,10 @@ void UBeachIntroWidget::UpdateShopAndBestiary()
     auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
     if (!Session || !Session->Profile) return;
     auto* Profile=Session->Profile.Get();
+    const TBeachEnemyDataHandler* EnemyDataHandler=nullptr;
+    if (UGameInstance* GameInstance=UGameplayStatics::GetGameInstance(this))
+        if (const UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>())
+            EnemyDataHandler=DataSubsystem->GetEnemyDataHandler();
     SetText(TEXT("ShopBalance"),FString::Printf(TEXT("金币  %d     炸酱面  %d"),Profile->Gold,Profile->NoodleTokens));
     for (int32 I=0;I<static_cast<int32>(EBeachSupply::Count);++I)
     {
@@ -1041,12 +1051,12 @@ void UBeachIntroWidget::UpdateShopAndBestiary()
     int32 Discovered=0;
     for (int32 I=0;I<static_cast<int32>(EBeachEnemyKind::Count);++I)
     {
-        const bool bKnown=Profile->EnemyKills[I]>0;
+        const FBeachEnemyConfig* EnemyConfig=EnemyDataHandler?EnemyDataHandler->GetConfig(BeachEnemyConfigId(static_cast<EBeachEnemyKind>(I))):nullptr;
+        const bool bKnown=Profile->EnemyKills[I]>0 && EnemyConfig;
         if (bKnown) ++Discovered;
-        const FBeachEnemySpec& Spec=BeachEnemySpec(static_cast<EBeachEnemyKind>(I));
-        SetText(*FString::Printf(TEXT("EnemyName%d"),I),bKnown?Spec.Name:TEXT("？？？"));
-        SetText(*FString::Printf(TEXT("EnemyStats%d"),I),bKnown?FString::Printf(TEXT("生命 %.0f　速度 %.0f　金币 %d　击败 %d"),Spec.Health,Spec.Speed,Spec.Coins,Profile->EnemyKills[I]):TEXT("生命 ？？　速度 ？？　金币 ？？"));
-        SetText(*FString::Printf(TEXT("EnemyDesc%d"),I),bKnown?Spec.Description:TEXT("首次击败后解锁"));
+        SetText(*FString::Printf(TEXT("EnemyName%d"),I),bKnown?EnemyConfig->DisplayName:TEXT("？？？"));
+        SetText(*FString::Printf(TEXT("EnemyStats%d"),I),bKnown?FString::Printf(TEXT("生命 %.0f　速度 %.0f　金币 %d　击败 %d"),EnemyConfig->MaxHealth,EnemyConfig->MoveSpeed,EnemyConfig->GoldReward,Profile->EnemyKills[I]):TEXT("生命 ？？　速度 ？？　金币 ？？"));
+        SetText(*FString::Printf(TEXT("EnemyDesc%d"),I),bKnown?EnemyConfig->Description:TEXT("首次击败后解锁"));
         if (auto* Image=Cast<UImage>(GetWidgetFromName(*FString::Printf(TEXT("EnemyIcon%d"),I))))
             Image->SetColorAndOpacity(bKnown?FLinearColor::White:FLinearColor(.13f,.13f,.13f,.65f));
     }
@@ -1139,7 +1149,7 @@ void UBeachRadarWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     Contacts.Reset();
     for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
     {
-        if (It->Health<=0) continue;
+        if (!It->data.IsValid() || It->data->hp<=0) continue;
         const FVector Offset=It->GetActorLocation()-ContactOrigin;
         const FVector2D P(FVector::DotProduct(Offset,Right)/Range,-FVector::DotProduct(Offset,Forward)/Range);
         if (P.SizeSquared()<.96f) Contacts.Add(P);
@@ -1192,9 +1202,6 @@ int32 UBeachRadarWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo
     FSlateDrawElement::MakeLines(DrawElements,Layer+7,Geometry.ToPaintGeometry(),TArray<FVector2D>{Center+Aim*6,Center+Aim*16},ESlateDrawEffect::None,FLinearColor(.4f,1,.6f,1),true,2);
     return Layer+7;
 }
-
-
-
 
 
 

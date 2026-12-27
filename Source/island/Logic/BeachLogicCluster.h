@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
+#include "Data/BeachEnemyData.h"
 #include "BeachLogicCluster.generated.h"
 
 class FBeachEventHub;
@@ -34,6 +35,12 @@ public:
     {
         return EventHub;
     }
+
+    /**
+     * Central combat entry for enemy health changes. Cross-module reactions
+     * such as rewards and wave progression will be attached here.
+     */
+    bool ApplyEnemyDamage(TBeachEnemyData<FBeachEnemyConfig>& EnemyData, float Damage);
 
 private:
     TWeakObjectPtr<UBeachDataSubsystem> DataSubsystem;

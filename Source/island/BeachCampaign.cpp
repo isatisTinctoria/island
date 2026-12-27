@@ -5,16 +5,16 @@
 #include "Engine/Texture2D.h"
 #include "InputCoreTypes.h"
 
-const FBeachEnemySpec& BeachEnemySpec(EBeachEnemyKind Kind)
+FName BeachEnemyConfigId(EBeachEnemyKind Kind)
 {
-    static const FBeachEnemySpec Specs[] = {
-        {TEXT("普通士兵"),TEXT("基础步兵，沿地面接近防线。"),TEXT("T_EnemySoldier"),68,215,8,10},
-        {TEXT("疾跑士兵"),TEXT("机动步兵，移动速度更快，须优先击杀。"),TEXT("T_EnemyRunner"),75,420,12,12},
-        {TEXT("蚂蚁骑兵"),TEXT("骑乘巨蚁，生命值较高，冲撞伤害较大。"),TEXT("T_EnemyAnt"),125,300,18,16},
-        {TEXT("蜘蛛骑兵"),TEXT("每隔约 3.5 秒发射蛛网，命中后使炮台射速降低 4 秒。"),TEXT("T_EnemySpider"),145,250,25,17},
-        {TEXT("蜻蜓骑兵"),TEXT("从空中接近飞艇，后段空战生命、速度和冲撞伤害提高，可用飞鸟击落。"),TEXT("T_EnemyDragonfly"),100,300,22,15}
+    static const FName Ids[] = {
+        FName(TEXT("Enemy.Soldier")),
+        FName(TEXT("Enemy.Runner")),
+        FName(TEXT("Enemy.Ant")),
+        FName(TEXT("Enemy.Spider")),
+        FName(TEXT("Enemy.Dragonfly"))
     };
-    return Specs[FMath::Clamp(static_cast<int32>(Kind),0,UE_ARRAY_COUNT(Specs)-1)];
+    return Ids[FMath::Clamp(static_cast<int32>(Kind),0,UE_ARRAY_COUNT(Ids)-1)];
 }
 
 const FBeachSupplySpec& BeachSupplySpec(EBeachSupply Supply)
@@ -96,4 +96,3 @@ FReply UBeachPauseWidget::NativeOnKeyDown(const FGeometry& Geometry,const FKeyEv
 }
 void UBeachPauseWidget::Resume() { if (Mode) Mode->TogglePauseMenu(); }
 void UBeachPauseWidget::Exit() { if (Mode) Mode->ReturnToMenu(); }
-

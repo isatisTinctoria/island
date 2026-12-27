@@ -9,6 +9,7 @@
 #include "InputActionValue.h"
 #include "Blueprint/UserWidget.h"
 #include "BeachCampaign.h"
+#include "Data/BeachEnemyData.h"
 #include "BeachDefense.generated.h"
 
 class UCameraComponent;
@@ -47,10 +48,6 @@ public:
     UFUNCTION(BlueprintCallable) FVector CalculateAimPoint() const;
     UFUNCTION(BlueprintCallable) void SpawnRound(FVector AimPoint);
     UFUNCTION(BlueprintCallable) void ShowMuzzleFlash();
-    void NotifyHit(float RemainingHealth,bool bKilled);
-    float HitFeedbackUntil=0;
-    float HitTargetHealth=0;
-    bool bLastHitKilled=false;
     UFUNCTION(BlueprintCallable, BlueprintImplementableEvent) void AimInput(FVector2D MouseDelta);
     UFUNCTION(BlueprintCallable, BlueprintImplementableEvent) void FireInput();
 protected:
@@ -106,19 +103,20 @@ class ISLAND_API ABeachEnemy : public ACharacter
     GENERATED_BODY()
 public:
     ABeachEnemy();
+    // Runtime state owned by this presentation object. Config values are read
+    // through data->config; no parallel Health/Speed fields exist on the Actor.
+    TUniquePtr<TBeachEnemyData<FBeachEnemyConfig>> data;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UTextRenderComponent> HostileMarker;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) EBeachEnemyKind Kind = EBeachEnemyKind::Soldier;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> MountBody;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> MountDetails;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class USkeletalMeshComponent> WingedMount;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UPoseableMeshComponent> MountedRider;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Health = 68;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Speed = 260;
-    UPROPERTY(BlueprintReadOnly) float MaxHealth=68.f;
-    float ContactDamage=10.f;
     UFUNCTION(BlueprintCallable) void ConfigureKind(EBeachEnemyKind NewKind);
     void ConfigureAirDifficulty(float InHealth,float InSpeed,float InDamage);
-    bool IsResolved() const { return bResolved; }
+    bool IsResolved() const { return data.IsValid() && data->bResolved; }
+    UFUNCTION(BlueprintPure) float GetHealth() const { return data.IsValid() ? data->hp : 0.f; }
+    UFUNCTION(BlueprintPure) float GetMaxHealth() const { return data.IsValid() ? data->maxHp : 0.f; }
     UFUNCTION(BlueprintPure) bool IsAirborne() const { return Kind==EBeachEnemyKind::Dragonfly; }
     FVector GetAimLocation() const;
     FVector GetAirHitAimLocation(FName Zone) const;
@@ -134,7 +132,6 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Tick(float DeltaSeconds) override;
 private:
-    bool bResolved = false;
     float NextWebTime = 0;
     UPROPERTY() TArray<TObjectPtr<UPrimitiveComponent>> AirHitVolumes;
     void CreateAirHitVolumes();
@@ -226,6 +223,7 @@ public:
     bool RecoverGroundEnemy(ABeachEnemy* Enemy,int32 Attempt);
     UFUNCTION(BlueprintCallable) void EndMatchResult(bool bWon);
     UFUNCTION(BlueprintImplementableEvent) void WaveTick();
+    UBeachLogicCluster* GetLogicCluster() const { return LogicCluster.Get(); }
 protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -302,12 +300,18 @@ class ISLAND_API ABeachHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void DrawHUD() override;
     void SetBattleHUDVisible(bool bVisible);
 private:
-    UPROPERTY() TObjectPtr<UBeachStatusWidget> Status;
-};
+    void HandleEnemyHealthChanged(const struct FBeachHealthChangedEvent& Event);
 
+    UPROPERTY() TObjectPtr<UBeachStatusWidget> Status;
+    FDelegateHandle EnemyHealthChangedHandle;
+    float HitFeedbackUntil = 0.f;
+    float HitTargetHealth = 0.f;
+    bool bLastHitKilled = false;
+};
 
 
 

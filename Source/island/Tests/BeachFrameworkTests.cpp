@@ -169,4 +169,41 @@ bool FBeachEnemyDataEventTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachEnemyDataResolutionTest,
+    "Beach.Framework.EnemyDataResolution",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachEnemyDataResolutionTest::RunTest(const FString& Parameters)
+{
+    TArray<TUniquePtr<FBeachEnemyConfig>> ConfigObjects = FBeachEnemyConfig::CreateDefaultConfigs();
+    TArray<const FBeachEnemyConfig*> ConfigPointers = MakeConfigPointers(ConfigObjects);
+    TBeachEnemyDataHandler Handler;
+    TestTrue(TEXT("Enemy handler initializes"), Handler.Initialize(ConfigPointers));
+
+    TUniquePtr<FBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Dragonfly")));
+    TestTrue(TEXT("Dragonfly data is created"), Enemy.IsValid());
+
+    Enemy->ConfigureRuntimeStats(135.f, 385.f, 19.f);
+    TestTrue(TEXT("Scaled max health is applied"), FMath::IsNearlyEqual(Enemy->maxHp, 135.f));
+    TestTrue(TEXT("Scaled health starts full"), FMath::IsNearlyEqual(Enemy->hp, 135.f));
+    TestTrue(TEXT("Scaled speed is applied"), FMath::IsNearlyEqual(Enemy->runtimeSpeed, 385.f));
+    TestTrue(TEXT("Scaled damage is applied"), FMath::IsNearlyEqual(Enemy->contactDamage, 19.f));
+
+    Enemy->MarkResolved(false);
+    TestTrue(TEXT("Arrival resolution is recorded"), Enemy->bResolved);
+    TestFalse(TEXT("An arrived enemy was not killed"), Enemy->bDead);
+    TestFalse(TEXT("Resolved data ignores further damage"), Enemy->ApplyDamage(50.f));
+    TestTrue(TEXT("Ignored damage leaves health unchanged"), FMath::IsNearlyEqual(Enemy->hp, 135.f));
+
+    Enemy->ConfigureRuntimeStats(115.f, 340.f, 17.f);
+    TestFalse(TEXT("New encounter snapshot resets resolved state"), Enemy->bResolved);
+    Enemy->MarkResolved(true);
+    TestTrue(TEXT("Kill resolution forces zero health"), FMath::IsNearlyZero(Enemy->hp));
+    TestTrue(TEXT("Kill resolution marks dead"), Enemy->bDead);
+
+    Handler.DestroyData(Enemy);
+    return true;
+}
+
 #endif
