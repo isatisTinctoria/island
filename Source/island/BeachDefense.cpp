@@ -4,6 +4,8 @@
 #include "Camera/CameraActor.h"
 #include "HAL/FileManager.h"
 #include "Blueprint/WidgetTree.h"
+#include "Logic/BeachLogicCluster.h"
+#include "System/BeachDataSubsystem.h"
 #include "Components/TextBlock.h"
 #include "Components/ProgressBar.h"
 #include "Components/Button.h"
@@ -789,6 +791,29 @@ void ABeachGameMode::BeginPlay()
     if (bDemo) if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance())) Session->LoadProfile(TEXT("_CampaignRegression_"));
     bVerifyView=FParse::Param(FCommandLine::Get(),TEXT("BeachVerifyView")) || FParse::Param(FCommandLine::Get(),TEXT("BeachIntroTest"));
 #endif
+
+    if (UGameInstance* GameInstance = GetGameInstance())
+    {
+        if (UBeachDataSubsystem* DataSubsystem = GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->IsReady())
+        {
+            LogicCluster = NewObject<UBeachLogicCluster>(this, TEXT("BeachLogicCluster"));
+            if (LogicCluster)
+            {
+                LogicCluster->Initialize(DataSubsystem);
+            }
+        }
+    }
+}
+
+void ABeachGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (LogicCluster)
+    {
+        LogicCluster->Shutdown();
+        LogicCluster = nullptr;
+    }
+
+    Super::EndPlay(EndPlayReason);
 }
 void ABeachGameMode::InitializeIntro()
 {
@@ -1538,7 +1563,6 @@ void ABeachHUD::DrawHUD()
         DrawText(TEXT("PRESS R TO REDEPLOY"),Dark,X-117,Y+53,GEngine->GetSmallFont(),1.3);
     }
 }
-
 
 
 

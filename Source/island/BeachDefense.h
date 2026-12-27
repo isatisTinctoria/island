@@ -19,6 +19,7 @@ class UPointLightComponent;
 class UInputAction;
 class UInputMappingContext;
 class UMaterialInterface;
+class UBeachLogicCluster;
 
 UCLASS(Blueprintable)
 class ISLAND_API ABeachTurret : public APawn
@@ -227,10 +228,13 @@ public:
     UFUNCTION(BlueprintImplementableEvent) void WaveTick();
 protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Tick(float DeltaSeconds) override;
 private:
     bool bIntroInitialized = false;
     bool bCampaignStarted = false;
+    UPROPERTY(Transient)
+    TObjectPtr<UBeachLogicCluster> LogicCluster;
     float MessageUntil = 0;
     UPROPERTY() TObjectPtr<UBeachPauseWidget> PauseWidget;
     EBeachEnemyKind ChooseEnemyKind() const;
@@ -303,7 +307,6 @@ public:
 private:
     UPROPERTY() TObjectPtr<UBeachStatusWidget> Status;
 };
-
 
 
 
