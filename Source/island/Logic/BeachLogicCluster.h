@@ -6,6 +6,7 @@
 #include "Data/BeachCampaignData.h"
 #include "Data/BeachEnemyData.h"
 #include "Data/BeachProjectileData.h"
+#include "Data/BeachSupplyData.h"
 #include "Storage/BeachStorageManager.h"
 #include "BeachLogicCluster.generated.h"
 
@@ -40,6 +41,11 @@ public:
     TBeachCampaignData* GetCampaignData() const
     {
         return CampaignData.Get();
+    }
+
+    TBeachSupplyData* GetSupplyData() const
+    {
+        return SupplyData.Get();
     }
 
     FBeachEventHub* GetEventHub() const
@@ -78,6 +84,11 @@ public:
     bool IsEnemyLive(const ABeachEnemy* Enemy) const;
     void UpdateWaves();
     void EndMatchResult(bool bWon);
+    void ApplyWebDebuff(float Now);
+    void UseSupply(EBeachSupply Supply, float Now);
+    void TickSupplyState(float Now);
+    float GetFireIntervalScale(float Now) const;
+    float GetRoundDamageScale(float Now) const;
 
 #if !UE_BUILD_SHIPPING
     bool IsWaveRecoveryTest() const
@@ -103,12 +114,16 @@ private:
         FVector& Result) const;
     void RefreshLiveEnemies();
     void StartNextSegment();
+    void SetSupplyMessage(const FString& Text, float Now);
+    void PerformFirestorm();
+    void PerformBirdStrike();
 
     TWeakObjectPtr<ABeachGameMode> OwnerGameMode;
     TWeakObjectPtr<UBeachDataSubsystem> DataSubsystem;
     FBeachEventHub* EventHub = nullptr;
     TUniquePtr<FBeachStorageManager> StorageManager;
     TUniquePtr<TBeachCampaignData> CampaignData;
+    TUniquePtr<TBeachSupplyData> SupplyData;
     TMap<TWeakObjectPtr<ABeachEnemy>, EBeachEnemyKind> LiveEnemies;
     TArray<EBeachEnemyKind> RequeuedKinds;
     float NextSpawnTime = 0.f;

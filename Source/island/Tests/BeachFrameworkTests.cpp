@@ -6,12 +6,14 @@
 #include "Config/BeachConfigIds.h"
 #include "Config/BeachCampaignConfig.h"
 #include "Config/BeachProjectileConfig.h"
+#include "Config/BeachSupplyConfig.h"
 #include "Config/BeachTurretConfig.h"
 #include "Data/BeachCacheData.h"
 #include "Data/BeachCampaignDataHandler.h"
 #include "Data/BeachDataHandler.h"
 #include "Data/BeachEnemyDataHandler.h"
 #include "Data/BeachProjectileDataHandler.h"
+#include "Data/BeachSupplyDataHandler.h"
 #include "Data/BeachTurretDataHandler.h"
 #include "Events/BeachEventHub.h"
 #include "Misc/AutomationTest.h"
@@ -588,6 +590,55 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Defeat is not victory"), Data->IsVictory());
     TestFalse(TEXT("Finished match is inactive"), Data->IsCombatActive());
     TestTrue(TEXT("Campaign cache export is empty"), Data->ToCacheData().isEmpty());
+
+    Handler.DestroyData(Data);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachSupplyDataTest,
+    "Beach.Framework.SupplyData",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
+{
+    TUniquePtr<FBeachSupplyConfig> ConfigObject = FBeachSupplyConfig::CreateDefaultConfig();
+    TBeachSupplyDataHandler Handler;
+    const TArray<const FBeachSupplyConfig*> Configs{ConfigObject.Get()};
+    TestTrue(TEXT("Supply handler initializes"), Handler.Initialize(Configs));
+
+    TUniquePtr<TBeachSupplyData> Data = Handler.CreateData(BeachConfigIds::SupplyBattleBuffs);
+    TestTrue(TEXT("Supply data is created"), Data.IsValid());
+    TestFalse(TEXT("No web debuff initially"), Data->IsWebActive(10.f));
+    TestFalse(TEXT("No frenzy initially"), Data->IsFrenzyActive(10.f));
+    TestTrue(TEXT("Neutral fire interval scale"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(10.f), 1.f));
+    TestTrue(TEXT("Neutral damage scale"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(10.f), 1.f));
+
+    Data->ApplyWeb(10.f);
+    TestTrue(TEXT("Web duration comes from config"), FMath::IsNearlyEqual(Data->GetWebUntil(), 14.f));
+    TestTrue(TEXT("Web active before expiry"), Data->IsWebActive(13.9f));
+    TestFalse(TEXT("Web expired at end time"), Data->IsWebActive(14.f));
+    TestTrue(TEXT("Web slows fire interval"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(13.f), 2.4f));
+    TestTrue(TEXT("Web does not change damage"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(13.f), 1.f));
+
+    Data->SetMessage(TEXT("蛛网命中"), 10.f);
+    Data->ClearExpiredMessage(12.5f);
+    TestEqual(TEXT("Message remains before its expiry"), Data->GetSupplyMessage(), FString(TEXT("蛛网命中")));
+    Data->ClearExpiredMessage(12.7f);
+    TestTrue(TEXT("Message clears after expiry"), Data->GetSupplyMessage().IsEmpty());
+
+    Data->StartFrenzy(20.f);
+    TestTrue(TEXT("Frenzy duration comes from config"), FMath::IsNearlyEqual(Data->GetFrenzyUntil(), 30.f));
+    TestTrue(TEXT("Frenzy speeds fire interval"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(25.f), 0.46f));
+    TestTrue(TEXT("Frenzy raises damage"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(25.f), 1.5f));
+
+    Data->ApplyWeb(25.f);
+    TestTrue(TEXT("Fire scaling composes web and frenzy"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(26.f), 2.4f * 0.46f));
+    Data->ClearWeb();
+    TestFalse(TEXT("Wine-equivalent clear removes web"), Data->IsWebActive(26.f));
+    TestTrue(TEXT("Clearing web keeps frenzy active"), Data->IsFrenzyActive(26.f));
+    TestTrue(TEXT("Wine heal value comes from config"), FMath::IsNearlyEqual(Data->GetWineHeal(), 35.f));
+    TestTrue(TEXT("Supply cache export is empty"), Data->ToCacheData().isEmpty());
 
     Handler.DestroyData(Data);
     return true;

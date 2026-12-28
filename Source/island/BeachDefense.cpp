@@ -1051,105 +1051,33 @@ void ABeachGameMode::ReturnToMenu()
     UGameplayStatics::SetGamePaused(this,false);
     UGameplayStatics::OpenLevel(this,FName(*UGameplayStatics::GetCurrentLevelName(this,true)));
 }
-void ABeachGameMode::SetSupplyMessage(const FString& Text)
+void ABeachGameMode::SyncSupplyMirrors()
 {
-    SupplyMessage=Text; MessageUntil=GetWorld()->GetTimeSeconds()+2.6f;
+    const TBeachSupplyData* Supply=LogicCluster?LogicCluster->GetSupplyData():nullptr;
+    WebUntil=Supply?Supply->GetWebUntil():0.f;
+    FrenzyUntil=Supply?Supply->GetFrenzyUntil():0.f;
+    SupplyMessage=Supply?Supply->GetSupplyMessage():FString();
 }
 float ABeachGameMode::FireIntervalScale() const
 {
-    const float Now=GetWorld()->GetTimeSeconds();
-    return (Now<WebUntil?2.4f:1.f)*(Now<FrenzyUntil?.46f:1.f);
+    return LogicCluster?LogicCluster->GetFireIntervalScale(GetWorld()->GetTimeSeconds()):1.f;
 }
-float ABeachGameMode::RoundDamageScale() const { return GetWorld()->GetTimeSeconds()<FrenzyUntil?1.5f:1.f; }
+float ABeachGameMode::RoundDamageScale() const { return LogicCluster?LogicCluster->GetRoundDamageScale(GetWorld()->GetTimeSeconds()):1.f; }
 void ABeachGameMode::ApplyWebDebuff()
 {
-    if (!IsCombatActive() || IsFinished()) return;
-    WebUntil=FMath::Max(WebUntil,GetWorld()->GetTimeSeconds()+4.f);
-    SetSupplyMessage(TEXT("蛛网命中！射速降低"));
-    UE_LOG(LogTemp,Display,TEXT("CAMPAIGN_WEB"));
+    if (LogicCluster)
+    {
+        LogicCluster->ApplyWebDebuff(GetWorld()->GetTimeSeconds());
+        SyncSupplyMirrors();
+    }
 }
 void ABeachGameMode::UseSupply(EBeachSupply Supply)
 {
-    if (!IsCombatActive() || IsFinished() || bPausedByMenu) return;
-    auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
-    if (!Session || !Session->Profile) return;
-    if (Supply==EBeachSupply::RiceWine && GetHealth()>=GetMaxHealth() && WebUntil<=GetWorld()->GetTimeSeconds())
-    { SetSupplyMessage(TEXT("生命已满，当前无负面状态")); return; }
-    if (Supply==EBeachSupply::Firestorm && IsAirCombat())
-    { SetSupplyMessage(TEXT("喷火仅可用于地面战斗")); return; }
-    if (Supply==EBeachSupply::Birds && !IsAirCombat())
-    { SetSupplyMessage(TEXT("飞鸟大招仅可用于空战")); return; }
-    if (!Session->Consume(Supply))
-    { SetSupplyMessage(TEXT("物资不足，可在商店购买")); return; }
-    switch (Supply)
+    if (LogicCluster)
     {
-        case EBeachSupply::RiceWine:
-            if (TBeachCampaignData* Campaign=GetCampaignData()) Campaign->Heal(35.f);
-            WebUntil=0;
-            SetSupplyMessage(TEXT("米酒：恢复生命，负面状态解除"));
-            break;
-        case EBeachSupply::SpicyNoodles:
-            FrenzyUntil=GetWorld()->GetTimeSeconds()+10;
-            SetSupplyMessage(TEXT("火鸡面：狂暴 10 秒"));
-            break;
-        case EBeachSupply::Firestorm: PerformFirestorm(); SetSupplyMessage(TEXT("喷火！")); break;
-        case EBeachSupply::Birds: PerformBirdStrike(); SetSupplyMessage(TEXT("飞鸟突袭！")); break;
-        default: break;
+        LogicCluster->UseSupply(Supply,GetWorld()->GetTimeSeconds());
+        SyncSupplyMirrors();
     }
-    UE_LOG(LogTemp,Display,TEXT("CAMPAIGN_SUPPLY used=%d gold=%d"),static_cast<int32>(Supply),Session->Profile->Gold);
-}
-void ABeachGameMode::PerformFirestorm()
-{
-    auto* Turret=Cast<ABeachTurret>(UGameplayStatics::GetPlayerPawn(this,0));
-    if (!Turret) return;
-    FVector Center=Turret->CalculateAimPoint();
-    FVector Offset=Center-Turret->GetActorLocation();
-    if (Offset.Size2D()>2400 || Offset.Size2D()<300)
-        Center=Turret->GetActorLocation()+Turret->YawPivot->GetForwardVector()*1500;
-    FHitResult Ground;
-    FCollisionQueryParams Q(SCENE_QUERY_STAT(FirestormGround),true,Turret);
-    if (GetWorld()->LineTraceSingleByChannel(Ground,Center+FVector(0,0,1500),Center-FVector(0,0,2000),ECC_Visibility,Q)) Center=Ground.ImpactPoint;
-    if (auto* System=Asset<UNiagaraSystem>(TEXT("/Game/Vefects/Free_Fire/Shared/Particles/NS_Fire_Floor_02.NS_Fire_Floor_02")))
-    {
-        for (int32 Index=0;Index<5;++Index)
-        {
-            const float A=Index*2*PI/5;
-            const FVector Position=Center+FVector(FMath::Cos(A)*260,FMath::Sin(A)*260,0);
-            if (auto* FX=UNiagaraFunctionLibrary::SpawnSystemAtLocation(this,System,Position,FRotator::ZeroRotator,FVector(2.5),true,true))
-            {
-                FTimerHandle Timer;
-                GetWorldTimerManager().SetTimer(Timer,FTimerDelegate::CreateWeakLambda(FX,[FX]{ FX->Deactivate(); FX->DestroyComponent(); }),3.f,false);
-            }
-        }
-    }
-    TArray<ABeachEnemy*> Targets;
-    for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
-        if (It->data.IsValid() && It->data->GetHp()>0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(),Center)<780) Targets.Add(*It);
-    for (auto* Target:Targets) UGameplayStatics::ApplyDamage(Target,190,Turret->GetController(),Turret,UDamageType::StaticClass());
-}
-void ABeachGameMode::PerformBirdStrike()
-{
-    auto* Turret=Cast<ABeachTurret>(UGameplayStatics::GetPlayerPawn(this,0));
-    if (!Turret) return;
-    TArray<ABeachEnemy*> Targets;
-    for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
-        if (It->data.IsValid() && It->data->GetHp()>0 && It->IsAirborne() && FVector::Dist(It->GetActorLocation(),Turret->GetActorLocation())<4500) Targets.Add(*It);
-    for (auto* Target:Targets)
-    {
-        const FVector Destination=Target->GetActorLocation();
-        for (int32 I=0;I<3;++I)
-        {
-            const FVector Start=Turret->GetActorLocation()+Turret->GetActorRightVector()*(I-1)*140+FVector(0,0,300+I*100);
-            if (auto* Bird=GetWorld()->SpawnActor<ABeachBirdEffect>(Start,(Destination-Start).Rotation())) Bird->Initialize(Destination);
-        }
-        UGameplayStatics::ApplyDamage(Target,190,Turret->GetController(),Turret,UDamageType::StaticClass());
-    }
-    if (Targets.IsEmpty())
-        for(int32 I=0;I<4;++I)
-        {
-            FVector Start=Turret->GetActorLocation()+Turret->GetActorRightVector()*(I-1.5f)*120+FVector(0,0,320);
-            if (auto* Bird=GetWorld()->SpawnActor<ABeachBirdEffect>(Start,Turret->GetActorRotation())) Bird->Initialize(Start+Turret->GetActorForwardVector()*2200+FVector(0,0,200));
-        }
 }
 void ABeachGameMode::RestartDefence()
 {
@@ -1165,7 +1093,11 @@ void ABeachGameMode::Tick(float DeltaSeconds)
     if (IsFinished()) return;
     if (!bIntroInitialized) InitializeIntro();
     if (!IsCombatActive()) return;
-    if (GetWorld()->GetTimeSeconds()>MessageUntil) SupplyMessage.Empty();
+    if (LogicCluster)
+    {
+        LogicCluster->TickSupplyState(GetWorld()->GetTimeSeconds());
+        SyncSupplyMirrors();
+    }
     WaveTick();
 #if !UE_BUILD_SHIPPING
     if (bDemo) TickDemo();

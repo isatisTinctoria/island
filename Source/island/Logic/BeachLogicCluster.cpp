@@ -4,9 +4,14 @@
 #include "BeachIntro.h"
 #include "Config/BeachConfigIds.h"
 #include "Components/CapsuleComponent.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "System/BeachDataSubsystem.h"
+#include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBeachLogicCluster, Log, All);
 
@@ -69,8 +74,20 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
     }
 
     CampaignData = InDataSubsystem->GetCampaignDataHandler()->CreateData(BeachConfigIds::CampaignDefault);
-    if (!CampaignData.IsValid())
+    if (CampaignData.IsValid() && InDataSubsystem->GetSupplyDataHandler() != nullptr)
     {
+        SupplyData = InDataSubsystem->GetSupplyDataHandler()->CreateData(BeachConfigIds::SupplyBattleBuffs);
+    }
+    if (!CampaignData.IsValid() || !SupplyData.IsValid())
+    {
+        if (SupplyData.IsValid() && InDataSubsystem->GetSupplyDataHandler())
+        {
+            InDataSubsystem->GetSupplyDataHandler()->DestroyData(SupplyData);
+        }
+        if (CampaignData.IsValid())
+        {
+            InDataSubsystem->GetCampaignDataHandler()->DestroyData(CampaignData);
+        }
         StorageManager->Shutdown();
         StorageManager.Reset();
         EventHub = nullptr;
@@ -117,6 +134,19 @@ void UBeachLogicCluster::Shutdown()
         {
             CampaignData->OnDestroy();
             CampaignData.Reset();
+        }
+    }
+
+    if (SupplyData.IsValid())
+    {
+        if (UBeachDataSubsystem* Subsystem = DataSubsystem.Get(); Subsystem && Subsystem->GetSupplyDataHandler())
+        {
+            Subsystem->GetSupplyDataHandler()->DestroyData(SupplyData);
+        }
+        else
+        {
+            SupplyData->OnDestroy();
+            SupplyData.Reset();
         }
     }
 
@@ -182,6 +212,220 @@ bool UBeachLogicCluster::ApplyProjectileDamage(TBeachProjectileData& ProjectileD
     const float Before = EnemyData.GetHp();
     ApplyEnemyDamage(EnemyData, ProjectileData.GetDamage());
     return EnemyData.GetHp() < Before;
+}
+
+float UBeachLogicCluster::GetFireIntervalScale(float Now) const
+{
+    return SupplyData.IsValid() ? SupplyData->GetFireIntervalScale(Now) : 1.f;
+}
+
+float UBeachLogicCluster::GetRoundDamageScale(float Now) const
+{
+    return SupplyData.IsValid() ? SupplyData->GetRoundDamageScale(Now) : 1.f;
+}
+
+void UBeachLogicCluster::SetSupplyMessage(const FString& Text, float Now)
+{
+    if (SupplyData.IsValid())
+    {
+        SupplyData->SetMessage(Text, Now);
+    }
+}
+
+void UBeachLogicCluster::TickSupplyState(float Now)
+{
+    if (SupplyData.IsValid())
+    {
+        SupplyData->ClearExpiredMessage(Now);
+    }
+}
+
+void UBeachLogicCluster::ApplyWebDebuff(float Now)
+{
+    if (!CampaignData.IsValid() || !SupplyData.IsValid() || !CampaignData->IsCombatActive() || CampaignData->IsFinished())
+    {
+        return;
+    }
+
+    SupplyData->ApplyWeb(Now);
+    SetSupplyMessage(TEXT("蛛网命中！射速降低"), Now);
+    UE_LOG(LogTemp, Display, TEXT("CAMPAIGN_WEB"));
+}
+
+void UBeachLogicCluster::UseSupply(EBeachSupply Supply, float Now)
+{
+    ABeachGameMode* GameMode = OwnerGameMode.Get();
+    if (!GameMode || !CampaignData.IsValid() || !SupplyData.IsValid()
+        || !CampaignData->IsCombatActive() || CampaignData->IsFinished() || GameMode->IsPausedByMenu())
+    {
+        return;
+    }
+
+    UBeachTravelSession* Session = Cast<UBeachTravelSession>(GameMode->GetGameInstance());
+    if (!Session || !Session->Profile)
+    {
+        return;
+    }
+    if (Supply == EBeachSupply::RiceWine
+        && CampaignData->GetHealth() >= CampaignData->GetMaxHealth()
+        && !SupplyData->IsWebActive(Now))
+    {
+        SetSupplyMessage(TEXT("生命已满，当前无负面状态"), Now);
+        return;
+    }
+    if (Supply == EBeachSupply::Firestorm && CampaignData->IsAirCombat())
+    {
+        SetSupplyMessage(TEXT("喷火仅可用于地面战斗"), Now);
+        return;
+    }
+    if (Supply == EBeachSupply::Birds && !CampaignData->IsAirCombat())
+    {
+        SetSupplyMessage(TEXT("飞鸟大招仅可用于空战"), Now);
+        return;
+    }
+    if (!Session->Consume(Supply))
+    {
+        SetSupplyMessage(TEXT("物资不足，可在商店购买"), Now);
+        return;
+    }
+
+    switch (Supply)
+    {
+        case EBeachSupply::RiceWine:
+            CampaignData->Heal(SupplyData->GetWineHeal());
+            SupplyData->ClearWeb();
+            SetSupplyMessage(TEXT("米酒：恢复生命，负面状态解除"), Now);
+            break;
+        case EBeachSupply::SpicyNoodles:
+            SupplyData->StartFrenzy(Now);
+            SetSupplyMessage(FString::Printf(TEXT("火鸡面：狂暴 %.0f 秒"), SupplyData->GetFrenzyDuration()), Now);
+            break;
+        case EBeachSupply::Firestorm:
+            PerformFirestorm();
+            SetSupplyMessage(TEXT("喷火！"), Now);
+            break;
+        case EBeachSupply::Birds:
+            PerformBirdStrike();
+            SetSupplyMessage(TEXT("飞鸟突袭！"), Now);
+            break;
+        default:
+            break;
+    }
+
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("CAMPAIGN_SUPPLY used=%d gold=%d"),
+        static_cast<int32>(Supply),
+        Session->Profile->Gold);
+}
+
+void UBeachLogicCluster::PerformFirestorm()
+{
+    ABeachGameMode* GameMode = OwnerGameMode.Get();
+    if (!GameMode)
+    {
+        return;
+    }
+    auto* Turret = Cast<ABeachTurret>(UGameplayStatics::GetPlayerPawn(GameMode, 0));
+    if (!Turret)
+    {
+        return;
+    }
+    UWorld* World = GameMode->GetWorld();
+    FVector Center = Turret->CalculateAimPoint();
+    FVector Offset = Center - Turret->GetActorLocation();
+    if (Offset.Size2D() > 2400 || Offset.Size2D() < 300)
+    {
+        Center = Turret->GetActorLocation() + Turret->YawPivot->GetForwardVector() * 1500;
+    }
+    FHitResult Ground;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(FirestormGround), true, Turret);
+    if (World->LineTraceSingleByChannel(Ground, Center + FVector(0, 0, 1500), Center - FVector(0, 0, 2000), ECC_Visibility, Query))
+    {
+        Center = Ground.ImpactPoint;
+    }
+    if (auto* System = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Vefects/Free_Fire/Shared/Particles/NS_Fire_Floor_02.NS_Fire_Floor_02")))
+    {
+        for (int32 Index = 0; Index < 5; ++Index)
+        {
+            const float Angle = Index * 2 * PI / 5;
+            const FVector Position = Center + FVector(FMath::Cos(Angle) * 260, FMath::Sin(Angle) * 260, 0);
+            if (auto* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GameMode, System, Position, FRotator::ZeroRotator, FVector(2.5), true, true))
+            {
+                FTimerHandle Timer;
+                GameMode->GetWorldTimerManager().SetTimer(
+                    Timer,
+                    FTimerDelegate::CreateWeakLambda(FX, [FX] { FX->Deactivate(); FX->DestroyComponent(); }),
+                    3.f,
+                    false);
+            }
+        }
+    }
+    TArray<ABeachEnemy*> Targets;
+    for (TActorIterator<ABeachEnemy> It(World); It; ++It)
+    {
+        if (It->data.IsValid() && It->data->GetHp() > 0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(), Center) < 780)
+        {
+            Targets.Add(*It);
+        }
+    }
+    for (ABeachEnemy* Target : Targets)
+    {
+        UGameplayStatics::ApplyDamage(Target, 190.f, Turret->GetController(), Turret, UDamageType::StaticClass());
+    }
+}
+
+void UBeachLogicCluster::PerformBirdStrike()
+{
+    ABeachGameMode* GameMode = OwnerGameMode.Get();
+    if (!GameMode)
+    {
+        return;
+    }
+    auto* Turret = Cast<ABeachTurret>(UGameplayStatics::GetPlayerPawn(GameMode, 0));
+    if (!Turret)
+    {
+        return;
+    }
+    UWorld* World = GameMode->GetWorld();
+    TArray<ABeachEnemy*> Targets;
+    for (TActorIterator<ABeachEnemy> It(World); It; ++It)
+    {
+        if (It->data.IsValid() && It->data->GetHp() > 0 && It->IsAirborne()
+            && FVector::Dist(It->GetActorLocation(), Turret->GetActorLocation()) < 4500)
+        {
+            Targets.Add(*It);
+        }
+    }
+    for (ABeachEnemy* Target : Targets)
+    {
+        const FVector Destination = Target->GetActorLocation();
+        for (int32 Index = 0; Index < 3; ++Index)
+        {
+            const FVector Start = Turret->GetActorLocation()
+                + Turret->GetActorRightVector() * (Index - 1) * 140
+                + FVector(0, 0, 300 + Index * 100);
+            if (auto* Bird = World->SpawnActor<ABeachBirdEffect>(Start, (Destination - Start).Rotation()))
+            {
+                Bird->Initialize(Destination);
+            }
+        }
+        UGameplayStatics::ApplyDamage(Target, 190.f, Turret->GetController(), Turret, UDamageType::StaticClass());
+    }
+    if (Targets.IsEmpty())
+    {
+        for (int32 Index = 0; Index < 4; ++Index)
+        {
+            FVector Start = Turret->GetActorLocation()
+                + Turret->GetActorRightVector() * (Index - 1.5f) * 120
+                + FVector(0, 0, 320);
+            if (auto* Bird = World->SpawnActor<ABeachBirdEffect>(Start, Turret->GetActorRotation()))
+            {
+                Bird->Initialize(Start + Turret->GetActorForwardVector() * 2200 + FVector(0, 0, 200));
+            }
+        }
+    }
 }
 
 void UBeachLogicCluster::EndMatchResult(bool bWon)

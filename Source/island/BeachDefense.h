@@ -194,6 +194,9 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class UBeachStatusWidget> StatusWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class ABeachIntroDirector> IntroDirectorClass;
     UPROPERTY(BlueprintReadOnly) bool bPausedByMenu = false;
+    // Temporary read-only mirrors for the existing UMG polling code. The
+    // authoritative buff/message state lives in TBeachSupplyData until the UI
+    // refactor replaces these reads.
     UPROPERTY(BlueprintReadOnly) float WebUntil = 0;
     UPROPERTY(BlueprintReadOnly) float FrenzyUntil = 0;
     UPROPERTY(BlueprintReadOnly) FString SupplyMessage;
@@ -210,6 +213,7 @@ public:
     float GetHealth() const;
     float GetMaxHealth() const;
     float GetNextWaveTime() const;
+    bool IsPausedByMenu() const { return bPausedByMenu; }
     UFUNCTION(BlueprintCallable) void BeginCombat();
     UFUNCTION(BlueprintCallable) void BeginAirCombat();
     UFUNCTION(BlueprintCallable) void EndCombatForTravel();
@@ -243,11 +247,8 @@ private:
     bool bCampaignStarted = false;
     UPROPERTY(Transient)
     TObjectPtr<UBeachLogicCluster> LogicCluster;
-    float MessageUntil = 0;
     UPROPERTY() TObjectPtr<UBeachPauseWidget> PauseWidget;
-    void SetSupplyMessage(const FString& Text);
-    void PerformFirestorm();
-    void PerformBirdStrike();
+    void SyncSupplyMirrors();
     void ApplyCombatStartPresentation();
     float CombatStartTime = 0;
     UPROPERTY() TObjectPtr<class ABeachIntroDirector> IntroDirector;
@@ -311,8 +312,6 @@ private:
     float HitTargetHealth = 0.f;
     bool bLastHitKilled = false;
 };
-
-
 
 
 

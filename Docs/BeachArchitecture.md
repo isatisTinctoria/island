@@ -1,8 +1,8 @@
 # 海岛防御架构现状
 
 当前分支 `dev-0.1.0` 已完成“基础框架 + 数据缓存与存储基础层 + 敌人/炮台/炮弹
-数据迁移 + 关卡波次与结算逻辑迁移”。经济、玩家存档、序章和大部分 UI 仍在
-旧代码中运行；按约定暂不迁移玩家存档。
+数据迁移 + 关卡波次与结算逻辑迁移 + 补给/Buff 运行时状态迁移”。经济、玩家
+存档、序章和大部分 UI 仍在旧代码中运行；按约定暂不迁移玩家存档，UI 层暂不重构。
 
 ## 分层
 
@@ -31,6 +31,7 @@ Source/island/Config/
     BeachProjectileConfig.h/.cpp  炮弹伤害/飞行速度/寿命配置
     BeachTurretConfig.h/.cpp      炮台射速/视野/俯仰/灵敏度配置
     BeachCampaignConfig.h/.cpp    基地生命/开波延迟/波间等待/空战修复配置
+    BeachSupplyConfig.h/.cpp      蛛网/狂暴/米酒/提示消息的运行时参数
 Source/island/Data/
     BeachCacheData.h/.cpp          variant 缓存值与强类型读写
     BeachData.h                    TBeachData<TConfig> 生命周期
@@ -43,6 +44,8 @@ Source/island/Data/
     BeachProjectileDataHandler.h   炮弹 Data 处理器别名
     BeachCampaignData.h            本局基地生命/击杀/波次/阶段运行时状态
     BeachCampaignDataHandler.h     战役 Data 处理器别名
+    BeachSupplyData.h              蛛网/狂暴截止时间、提示消息与倍率规则
+    BeachSupplyDataHandler.h       补给/Buff Data 处理器别名
 Source/island/Events/
     BeachEventHub.h                强类型事件中心
 Source/island/Logic/
@@ -68,6 +71,9 @@ Source/island/Tests/
   配置。`ProjectileClass`、网格、材质和声音仍是 Object 的表现层引用。
 - `FBeachCampaignConfig` 提供基地最大生命、开战延迟、波间等待、空战后的
   生命修复和默认波数；敌人生成配方和难度表暂仍由 LogicCluster 编排。
+- `FBeachSupplyConfig` 提供蛛网持续时间/射速倍率、狂暴持续时间/射速与伤害
+  倍率、米酒治疗量和提示消息持续时间。商店价格与玩家物资数量仍由旧
+  `FBeachSupplySpec`/`UBeachTravelSession` 管理。
 
 ## Data 与 Cache
 
@@ -124,6 +130,8 @@ OnDestroy()
   速度/空战速度/寿命由 `FBeachProjectileConfig` 读取。
 - `TBeachCampaignData`：本局基地生命、击杀数、当前波/总波数、活跃/剩余敌人数、
   下一波时间、阶段、空战标记、进行/结束/胜利状态。整局状态不持久化。
+- `TBeachSupplyData`：`WebUntil`、`FrenzyUntil`、`SupplyMessage`、消息截止时间
+  以及射速/伤害倍率、Buff 到期判断和消息过期清理。整局状态不持久化。
 
 以上运行期 Data 当前都没有持久化字段，`ToCacheData()` 返回空缓存；
 `UpdateValue()` 为空。
@@ -167,10 +175,10 @@ MakeUnique<TData>()
 - `ReloadData` 走 Data 的公共入口；`DestroyData` 调 `OnDestroy()` 后释放并
   回收 GUID。
 - Handler 不拥有 Config，也不拥有实体 Data。实体 Data 由对应 Actor 持有。
-- `UBeachDataSubsystem` 初始化 8 个 Config：5 个敌人、1 个炮弹、1 个炮台、
-  1 个战役，
+- `UBeachDataSubsystem` 初始化 9 个 Config：5 个敌人、1 个炮弹、1 个炮台、
+  1 个战役、1 个补给/Buff，
   并提供对应的 `GetEnemyDataHandler`、`GetProjectileDataHandler`、
-  `GetTurretDataHandler` 和 `GetCampaignDataHandler`。
+  `GetTurretDataHandler`、`GetCampaignDataHandler` 和 `GetSupplyDataHandler`。
 
 ## 存储管理器
 
@@ -216,7 +224,14 @@ MakeUnique<TData>()
 - `ABeachGameMode::UpdateWaves`、`ResolveWaveEnemy`、`ReportLostEnemy`、
   `RecoverGroundEnemy`、`EndMatchResult` 现为兼容包装，实际逻辑在
   `UBeachLogicCluster`。`BP_DefenceGameMode::WaveTick` 仍可调用原 UFUNCTION。
-- `UBeachStatusWidget` 和 `UBeachIntroWidget` 仍在 Tick 中通过 GameMode getter 读取状态。
+- `UBeachLogicCluster` 现在持有 `TUniquePtr<TBeachSupplyData>`；蛛网命中、
+  四类补给的使用判定/消耗/效果、火鸡面狂暴、米酒清 Web 与回血、喷火/飞鸟
+  的范围伤害、射速/伤害倍率和提示消息过期均由 LogicCluster/SupplyData 处理。
+- 为遵守“本轮不改 UI”，`ABeachGameMode` 暂时保留 `WebUntil`、`FrenzyUntil`、
+  `SupplyMessage` 三个只读镜像字段，原 UI 读取代码未改；LogicCluster 写入
+  SupplyData 后由 GameMode 包装同步镜像。镜像不是权威状态，UI 重构时删除。
+- `UBeachStatusWidget` 和 `UBeachIntroWidget` 仍在 Tick 中通过 GameMode getter
+  读取状态；补给/Buff 相关读取仍使用 GameMode 临时镜像字段。
 - 逻辑事件（敌人击杀、波次、结算）尚未实现。
 
 ## 已完成与待办
@@ -231,6 +246,7 @@ MakeUnique<TData>()
   倍率均通过 Data 处理；命中伤害经过 LogicCluster。
 - 关卡运行时数据迁入 `TBeachCampaignData`；死亡奖励、基地扣血、击杀计数、
   波次/阶段推进和最终胜负已由 LogicCluster 处理。
+- 补给/Buff 运行时状态迁入 `TBeachSupplyData`；商店/背包数量/玩家存档保持旧实现。
 
 待办：
 
@@ -238,15 +254,17 @@ MakeUnique<TData>()
 - 实现高层逻辑事件（敌人击杀、波次、结算），让 UI 彻底脱离轮询；
   清理 `ReduceHealth` 的开发期直写回退。
 - HUD/Widget 全事件化，减少每帧全量刷新。
-- 继续迁移经济、序章和其余 GameMode 状态（Buff/暂停流程），最后统一处理
+- 继续迁移经济（商店/背包数量/资源）与序章，再处理 UI 重构；最后统一处理
   蓝图资产中的旧命名。
 
 ## 验证命令与结果
 
 - 构建：`Build.bat islandEditor Win64 Development -Project=... -WaitMutex -FromMsBuild -NoHotReloadFromIDE -NoLiveCoding`。
 - 自动化：`UnrealEditor-Cmd.exe island.uproject -unattended -nullrhi -NoLoadStartupPackages -ExecCmds="Automation RunTests Beach.Framework" -testexit="Automation Test Queue Empty"`。
-- 当前框架测试 7 项：CacheData、CampaignData、CombatData、DataLifecycle、
-  EnemyDataEvent、EnemyDataResolution、StorageManager。
-- 关卡逻辑迁移后 7 项自动化测试全部通过；`-BeachDemo` 全战役冒烟再次跑通
+- 当前框架测试 8 项：CacheData、CampaignData、CombatData、DataLifecycle、
+  EnemyDataEvent、EnemyDataResolution、StorageManager、SupplyData。
+- 关卡逻辑与 SupplyData 迁移后 8 项自动化测试全部通过；`-BeachDemo` 全战役冒烟再次跑通
   `victory=1 kills=83 health=100`，五类敌人均被击杀，10 波推进、阶段切换、
   空战回血、通关结局均正常，无运行时错误。
+- `-BeachCampaignUITest` 真实补给路径执行了暂停/恢复、蛛网、米酒、火鸡面
+  和喷火，日志产生 3 次 `CAMPAIGN_SUPPLY used` 且无错误；UI 代码未改动。
