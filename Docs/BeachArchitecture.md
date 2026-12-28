@@ -1,8 +1,9 @@
 # 海岛防御架构现状
 
 当前分支 `dev-0.1.0` 已完成“基础框架 + 数据缓存与存储基础层 + 敌人/炮台/炮弹
-数据迁移 + 关卡波次与结算逻辑迁移 + 补给/Buff 运行时状态迁移 + 局内战斗数值配置化收尾”。经济、玩家
-存档、序章和大部分 UI 仍在旧代码中运行；按约定暂不迁移玩家存档，UI 层暂不重构。
+数据迁移 + 关卡波次与结算逻辑迁移 + 补给/Buff 运行时状态迁移 + 局内战斗数值配置化收尾
++ DataHandler 强所有权/弱句柄 + 具体对象 XxxEvent + 刷怪请求与范围技能/阶段切换事件化”。
+玩家存档、序章和大部分 UI 仍在旧代码中运行；经济/旧存档端口尚未迁移。
 
 ## 分层
 
@@ -11,12 +12,12 @@
 | Config | 纯 C++ `FXXXConfig` | 不可变配置；字段 `const`，Config 指针只能指向 Config |
 | Data | 纯 C++ `TXXXData : TBeachData<具体Config>` | 运行时状态、受保护加载钩子、内部结构重建 |
 | Cache | 纯 C++ `FBeachCacheData` | 加载/导出暂存，封闭 `std::variant` 值集合 |
-| Handler | 纯 C++ `TBeachDataHandler<TData>` | 配置查找、创建/销毁、分配运行时 id 与稳定 GUID |
+| Handler | 纯 C++ `TBeachDataHandler<TData>` | 本模块全部 Data 的唯一强所有者；创建/销毁、id/GUID |
 | Storage | 纯 C++ `FBeachStorageManager` | 逻辑层持有，帧内收集、帧末内存提交、显式落盘 |
-| Host | `UBeachDataSubsystem` | GameInstance 级宿主，拥有 Config、Handler、EventHub |
-| Logic | `UBeachLogicCluster` | 跨模块逻辑入口，持有存储管理器 |
-| Object | `ABeachEnemy` 等 `UCLASS` | 表现与引擎交互，经 `TUniquePtr` 持有 Data |
-| UI | Widget / Canvas HUD | 只读 Data 或订阅事件进行显示 |
+| Host | `UBeachDataSubsystem` | GameInstance 级只读 Config 仓库 |
+| Logic | `UBeachLogicCluster` | 跨模块逻辑与决策；持有各模块 Handler、存储管理器和逻辑事件 |
+| Object | `ABeachEnemy` 等 `UCLASS` | 表现与引擎交互；只持有 `TBeachDataHandle<const TData>` 弱句柄 |
+| UI | Widget / Canvas HUD | 只读 Data/Logic，绑定 `XxxEvent`；不拥有和修改 Data |
 
 现有类名保持原样，不进行 `XXXObject` 统一改名。新增命名若与旧类冲突，临时
 追加 `New` 后缀，最后统一清理。
@@ -35,7 +36,8 @@ Source/island/Config/
 Source/island/Data/
     BeachCacheData.h/.cpp          variant 缓存值与强类型读写
     BeachData.h                    TBeachData<TConfig> 生命周期
-    BeachDataHandler.h             TBeachDataHandler<TData>
+    BeachDataHandler.h             TBeachDataHandler<TData>（唯一强所有者）
+    BeachDataHandle.h              表现层只读弱句柄 TBeachDataHandle<const TData>
     BeachEnemyData.h               具体敌人 Data
     BeachEnemyDataHandler.h        敌人 Data 处理器别名
     BeachTurretData.h              炮台冷却/缩放/灵敏度运行时状态
@@ -46,8 +48,6 @@ Source/island/Data/
     BeachCampaignDataHandler.h     战役 Data 处理器别名
     BeachSupplyData.h              蛛网/狂暴截止时间、提示消息与倍率规则
     BeachSupplyDataHandler.h       补给/Buff Data 处理器别名
-Source/island/Events/
-    BeachEventHub.h                强类型事件中心
 Source/island/Logic/
     BeachLogicCluster.h/.cpp       跨模块逻辑与配置执行入口
 Source/island/Storage/
@@ -166,26 +166,29 @@ Cache 是暂存镜像，不是运行时权威状态；它不提供给 UI 作为�
 
 ## Handler 与 GUID
 
-`TBeachDataHandler<TData>` 只调用公共生命周期：
+`TBeachDataHandler<TData>` 内部用 `TMap<FGuid, TSharedPtr<TData>>` 拥有全部 Data：
 
 ```text
-MakeUnique<TData>()
-  -> 设置 config / eventHub / id / guid
+MakeShared<TData>()
+  -> 设置 config / id / guid
   -> Initialize()
   -> ReloadData(cache 或空缓存)
-  -> 返回 TUniquePtr<TData>
+  -> 保存在 Handler 内
+  -> 返回 TBeachDataHandle<TData> 弱句柄
 ```
 
 - `id` 在每个 Handler 内从 1 递增。
 - 未指定 GUID 时生成 `FGuid::NewGuid()`；恢复存档时传入旧 GUID；同一
   Handler 内重复的活动 GUID 被拒绝。
-- `ReloadData` 走 Data 的公共入口；`DestroyData` 调 `OnDestroy()` 后释放并
-  回收 GUID。
-- Handler 不拥有 Config，也不拥有实体 Data。实体 Data 由对应 Actor 持有。
-- `UBeachDataSubsystem` 初始化 9 个 Config：5 个敌人、1 个炮弹、1 个炮台、
-  1 个战役、1 个补给/Buff，
-  并提供对应的 `GetEnemyDataHandler`、`GetProjectileDataHandler`、
-  `GetTurretDataHandler`、`GetCampaignDataHandler` 和 `GetSupplyDataHandler`。
+- `CreateData` 返回弱句柄；Logic 需要写入时通过 `FindMutableData(Guid)` 获取临时
+  `TSharedPtr`，用于合法写入；表现层只拿 `TBeachDataHandle<const TData>`。
+- `DestroyData` 先从活动表移除，保留局部强引用并调用 `OnDestroy()`；
+  `OnDestroy()` 内广播零参数 `OnDestroyedEvent`，回调返回后才释放对象。
+- `Deinitialize()` 在仍有活动 Data 时返回 false，不丢弃 GUID/事件。
+- `UBeachDataSubsystem` 只创建并拥有 9 个 Config（5 敌人、1 炮弹、1 炮台、
+  1 战役、1 补给/Buff）和只读 Config getter；不再拥有 Handler 或 EventHub。
+- `UBeachLogicCluster` 初始化并拥有 5 个 Handler；关卡结束时销毁全部 Data、
+  断言 Handler 已空再反初始化。
 
 ## 存储管理器
 
@@ -212,34 +215,33 @@ MakeUnique<TData>()
 
 ## 事件与逻辑现状
 
-- `FBeachHealthChangedEvent` 携带 `DataId / DataGuid / ConfigId / 新旧生命 / 最大生命 / 是否死亡`。
-- `TBeachEnemyData::ApplyDamage` 提交生命后发布事件；`ABeachHUD` 订阅并刷新
-  命中反馈。HUD 在 `EndPlay` 退订。
-- `UBeachLogicCluster::ApplyEnemyDamage` 是伤害逻辑入口；未初始化时不再写入
-  Data，`ABeachEnemy::ReduceHealth` 仅在该入口不可用时回退直接调用 Data。
-- `UBeachLogicCluster::ApplyProjectileDamage` 统一处理炮弹命中敌人的伤害
-  写入。`ABeachProjectile::DamageEnemy` 不再直接调用 `UGameplayStatics::ApplyDamage`
-  或修改敌人生命；命中仍由 `BP_Projectile` 的 `ResolveHit -> DamageEnemy`
-  旧接口驱动，因此现有蓝图资产无需重生成。
-- `UBeachLogicCluster` 现在持有 `TUniquePtr<TBeachCampaignData>` 和活跃敌人名单，
-  接管以下规则：按 WaveConfig 的顺序生成敌人、读取生成间隔/位置/缩放、敌人丢失
-  重排、敌人到达基地扣血、击杀计数器、通过旧档案接口发金币/图鉴奖励、
-  阶段飞行/降落切换、空战胜利回血、基地生命归零失败、通关奖励与结局触发。
-- `ABeachGameMode` 不再保存 Kills/Wave/Health/Stage/NextWaveTime 等玩法状态；
-  公共 getter 只读取 LogicCluster 的 CampaignData。GameMode 保留渲染、输入、
-  HUD、关卡加载、敌人蓝图类和世界出生点等引擎表现职责。
-- `ABeachGameMode::UpdateWaves`、`ResolveWaveEnemy`、`ReportLostEnemy`、
-  `RecoverGroundEnemy`、`EndMatchResult` 现为兼容包装，实际逻辑在
-  `UBeachLogicCluster`。`BP_DefenceGameMode::WaveTick` 仍可调用原 UFUNCTION。
-- `UBeachLogicCluster` 现在持有 `TUniquePtr<TBeachSupplyData>`；蛛网命中、
-  四类补给的使用判定/消耗/效果、火鸡面狂暴、米酒清 Web 与回血、喷火/飞鸟
-  的范围伤害、射速/伤害倍率和提示消息过期均由 LogicCluster/SupplyData 处理。
-- 为遵守“本轮不改 UI”，`ABeachGameMode` 暂时保留 `WebUntil`、`FrenzyUntil`、
-  `SupplyMessage` 三个只读镜像字段，原 UI 读取代码未改；LogicCluster 写入
-  SupplyData 后由 GameMode 包装同步镜像。镜像不是权威状态，UI 重构时删除。
-- `UBeachStatusWidget` 和 `UBeachIntroWidget` 仍在 Tick 中通过 GameMode getter
-  读取状态；补给/Buff 相关读取仍使用 GameMode 临时镜像字段。
-- 逻辑事件（敌人击杀、波次、结算）尚未实现。
+- 已删除集中式 `FBeachEventHub` 和带载荷的旧 `FBeachHealthChangedEvent`。
+  数据/逻辑事件由具体对象声明，统一命名为 `XxxEvent`，按需携带值参数。
+- `TBeachData` 提供每个 Data 自己的零参数 `OnDestroyedEvent`，在 `OnDestroy()`
+  中先广播再清缓存。Handler 随后释放强引用。
+- `TBeachEnemyData` 提供 `OnHealthChangedEvent(OldHealth, NewHealth)`；
+  `ABeachEnemy` 在 `BindData` 中绑定该 Data 的 health/destroyed 事件，血量
+  变化后读取当前 Data 并调用 `ABeachHUD::NotifyEnemyDamaged`。
+- `TBeachCampaignData::OnChangedEvent`、`TBeachSupplyData::OnChangedEvent`、
+  `TBeachTurretData::OnChangedEvent`、`TBeachProjectileData::OnChangedEvent`
+  为零参数通知，监听者读取对应 Data 当前值。
+- `UBeachStatusWidget` 已实现 `Initialize()`（UUserWidget 入口）、手动
+  `Reload(Logic, CampaignData, SupplyData)` 与 `OnDestroy()`；订阅 Campaign/Supply
+  的 changed/destroyed 事件并在销毁事件或自身销毁时解除。`ABeachHUD` 负责调用。
+- `UBeachLogicCluster::OnEnemySpawnRequestedEvent(RequestId, Kind)`：逻辑层只决定
+  何时生成、生成什么；表现层 `ABeachGameMode` 负责玩家位置、分路、地面探测、
+  Actor 类和 Transform，再调用 `CreateEnemyDataForRequest(RequestId)`。
+- 找不到出生点/Actor 创建失败时调用 `RejectEnemySpawnRequest(RequestId, RetryDelay)`；
+  逻辑层重新计时，不提前扣剩余敌人数。
+- `OnAreaSkillRequestedEvent(Supply)`：喷火/飞鸟的范围、命中筛选、Niagara/鸟 Actor
+  由 `ABeachGameMode` 处理；表现层把目标 `FGuid` 列表交给
+  `ApplyAreaSkillTargets(Supply, Guids)`，Logic 才写入伤害和后续结算。
+- `OnStageLandingRequestedEvent`、`OnStageFlightRequestedEvent(NextStation)`、
+  `OnMatchEndedEvent(bVictory)`：阶段/结局表现由 GameMode/IntroDirector 订阅执行。
+- `ABeachGameMode` 仍保留的兼容读取镜像 `WebUntil/FrenzyUntil/SupplyMessage`
+  由 Logic 写入 SupplyData 后同步；仍待后续 UI 清理。
+- 仍存在的旧边界：Logic 通过 `UBeachTravelSession` 直接处理 `Consume`、
+  `RecordKill`、`AwardNoodles`；这是玩家存档/经济端口尚未决策的部分。
 
 ## 已完成与待办
 
@@ -259,13 +261,22 @@ MakeUnique<TData>()
   LogicCluster 不再持有这些数值表或按阶段硬编码人数公式。
 - 表现性常量仍留在 Object/Logic 的表现触发处（特效网格/比例、粒子数量与
   时间、动画时长、相机/输入布局、碰撞体几何等），不进入玩法平衡 Config。
+- `TBeachDataHandler` 已改为 Data 唯一强所有者；Actor/Logic 不再持有
+  `TUniquePtr<TData>`。正常创建/销毁经 Handler，已删除 Actor 绕过销毁回退。
+- 集中 EventHub 已删除；Campaign/Supply/Turret/Projectile/Enemy 都有自身
+  `XxxEvent`，Handlers 在空 Data 时才允许反初始化。
+- 刷怪、范围技能、阶段/结局表现请求已改由 Logic 事件驱动表现层；出生点、
+  地面探测和卡死传送实现已回到 GameMode，Logic 不再使用 World/Actor/Niagara 查询。
 
 待办：
 
-- 玩家存档与资源模块保持旧实现，暂不迁移；等配置/数据/逻辑链路齐全后再做。
-- 实现高层逻辑事件（敌人击杀、波次、结算），让 UI 彻底脱离轮询；
-  清理 `ReduceHealth` 的开发期直写回退。
-- HUD/Widget 全事件化，减少每帧全量刷新。
+- 玩家存档与资源模块保持旧实现；Logic 仍直接调用旧 `UBeachTravelSession`
+  的 Consume/RecordKill/AwardNoodles，需要决定用接口端口还是领域事件适配后再迁移。
+- `FBeachCampaignConfig::SpawnRules` 的放置/碰撞参数仍暂存在 CampaignConfig；
+  Logic 已不再读取它，但应继续移到表现层配置。GameMode 仍通过 CampaignConfig 读取。
+- IntroWidget/RadarWidget 尚未全面采用 Initialize/Reload/OnDestroy 与事件；
+  StatusWidget、敌人血量绑定已完成，UI 部分时间显示和少量镜像仍待清理。
+- HUD/Widget 完整事件化与视觉重构另行讨论。
 - 继续迁移经济（商店/背包数量/资源）与序章，再处理 UI 重构；最后统一处理
   蓝图资产中的旧命名。
 
@@ -284,3 +295,6 @@ MakeUnique<TData>()
   按配置生成 83 个敌人，类型计数为 Soldier=23、Runner=10、Ant=17、Spider=13、
   Dragonfly=20，最终 `victory=1 kills=83 health=100`；空战倍率日志为
   100/300/15、115/340/17、135/385/19，与旧难度表一致。
+- 架构阶段一/二以及刷怪、范围技能、阶段事件化后再次验证：8 项测试全部通过；
+  `-BeachDemo` 仍为 83 击杀/100 生命/五类数量 23/10/17/13/20，`DEFENCE_SPAWN`
+  共 83 次，无错误；`-BeachCampaignUITest` 补给 3 次使用通过，无错误。

@@ -1269,13 +1269,15 @@ void ABeachGameMode::UpdateWaves()
 void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyKind Kind)
 {
     if (!LogicCluster || !LogicCluster->IsInitialized()) return;
-    if (!IsCombatActive()) { LogicCluster->RejectEnemySpawnRequest(RequestId); return; }
+    const TBeachCampaignData* EarlyCampaign=LogicCluster->GetCampaignData();
+    const float RetryDelay=(EarlyCampaign && EarlyCampaign->config)?EarlyCampaign->config->SpawnRules.SpawnRetryDelay:0.4f;
+    if (!IsCombatActive()) { LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay); return; }
     APawn* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
     const TBeachCampaignData* Campaign=LogicCluster->GetCampaignData();
     const FBeachWaveConfig* WaveConfig=Campaign?Campaign->GetWaveConfig():nullptr;
     if (!Pawn || !Campaign || !Campaign->config || !WaveConfig)
     {
-        LogicCluster->RejectEnemySpawnRequest(RequestId);
+        LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay);
         return;
     }
     const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
@@ -1283,7 +1285,7 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
     const bool Mounted=Kind==EBeachEnemyKind::Ant || Kind==EBeachEnemyKind::Spider || Kind==EBeachEnemyKind::Dragonfly;
     const float HalfHeight=Mounted?Rules.MountedSpawnHalfHeight:Rules.InfantrySpawnHalfHeight;
     const float Radius=Mounted?Rules.MountedSpawnRadius:Rules.InfantrySpawnRadius;
-    if (Rules.LaneOffsets.IsEmpty()) { LogicCluster->RejectEnemySpawnRequest(RequestId); return; }
+    if (Rules.LaneOffsets.IsEmpty()) { LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay); return; }
     const float LaneOffset=Rules.LaneOffsets[PresentationSpawnIndex%Rules.LaneOffsets.Num()];
     const float GroundLaneScale=Mounted?Rules.MountedLaneScale:1.f;
     const float LaneScale=WaveConfig->LaneScale*(bAirCombat?1.f:GroundLaneScale);
@@ -1297,7 +1299,7 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
     {
         if (!FindGroundSpawn(Pawn,Rules.FallbackGroundDistance,Lateral,Radius,HalfHeight,nullptr,Spawn))
         {
-            LogicCluster->RejectEnemySpawnRequest(RequestId);
+            LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay);
             return;
         }
     }
@@ -1305,13 +1307,13 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
     if (const auto* Variant=EnemyVariants.Find(Kind); Variant && *Variant) Class=*Variant;
     const FTransform Transform((-Pawn->GetActorForwardVector()).Rotation(),Spawn);
     ABeachEnemy* Enemy=GetWorld()->SpawnActorDeferred<ABeachEnemy>(Class,Transform,nullptr,nullptr,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-    if (!Enemy) { LogicCluster->RejectEnemySpawnRequest(RequestId); return; }
+    if (!Enemy) { LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay); return; }
     Enemy->ConfigureKind(Kind);
     const TBeachDataHandle<const TBeachEnemyData> EnemyData=LogicCluster->CreateEnemyDataForRequest(RequestId);
     if (!EnemyData.IsValid())
     {
         Enemy->Destroy();
-        LogicCluster->RejectEnemySpawnRequest(RequestId);
+        LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay);
         return;
     }
     Enemy->BindData(EnemyData);

@@ -3,15 +3,7 @@
 #include "BeachDefense.h"
 #include "BeachIntro.h"
 #include "Config/BeachConfigIds.h"
-#include "Components/CapsuleComponent.h"
-#include "EngineUtils.h"
-#include "GameFramework/CharacterMovementComponent.h"
-#include "Kismet/GameplayStatics.h"
-#include "NiagaraComponent.h"
-#include "NiagaraFunctionLibrary.h"
-#include "NiagaraSystem.h"
 #include "System/BeachDataSubsystem.h"
-#include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBeachLogicCluster, Log, All);
 
@@ -804,11 +796,11 @@ TBeachDataHandle<const TBeachEnemyData> UBeachLogicCluster::CreateEnemyDataForRe
     return EnemyData;
 }
 
-void UBeachLogicCluster::RejectEnemySpawnRequest(const FGuid& RequestId)
+void UBeachLogicCluster::RejectEnemySpawnRequest(const FGuid& RequestId, float RetryDelay)
 {
     FBeachPendingEnemySpawn Request;
-    if (PendingSpawnRequests.RemoveAndCopyValue(RequestId, Request) && CampaignData.IsValid() && CampaignData->config)
+    if (PendingSpawnRequests.RemoveAndCopyValue(RequestId, Request))
     {
-        NextSpawnTime = Request.RequestedAt + CampaignData->config->SpawnRules.SpawnRetryDelay;
+        NextSpawnTime = Request.RequestedAt + FMath::Max(0.f, RetryDelay);
     }
 }

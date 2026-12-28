@@ -101,7 +101,7 @@ public:
     TBeachDataHandle<const TBeachEnemyData> CreateEnemyData(EBeachEnemyKind Kind, float HealthScale, float SpeedScale, float DamageScale);
     /** Presentation calls this after choosing a world transform for a SpawnRequested event. */
     TBeachDataHandle<const TBeachEnemyData> CreateEnemyDataForRequest(const FGuid& RequestId);
-    void RejectEnemySpawnRequest(const FGuid& RequestId);
+    void RejectEnemySpawnRequest(const FGuid& RequestId, float RetryDelay);
     /** Presentation performs spatial targeting/effects, then reports the selected enemy GUIDs here. */
     int32 ApplyAreaSkillTargets(EBeachSupply Supply, const TArray<FGuid>& TargetGuids);
 
