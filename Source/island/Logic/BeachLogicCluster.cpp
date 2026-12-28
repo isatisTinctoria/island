@@ -378,7 +378,7 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply, float Now)
 {
     ABeachGameMode* GameMode = OwnerGameMode.Get();
     if (!GameMode || !CampaignData.IsValid() || !SupplyData.IsValid()
-        || !CampaignData->IsCombatActive() || CampaignData->IsFinished() || GameMode->IsPausedByMenu())
+        || !CampaignData->IsCombatActive() || CampaignData->IsFinished())
     {
         return;
     }
@@ -423,12 +423,12 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply, float Now)
             SetSupplyMessage(FString::Printf(TEXT("火鸡面：狂暴 %.0f 秒"), SupplyData->GetFrenzyDuration()), Now);
             break;
         case EBeachSupply::Firestorm:
-            PerformFirestorm();
             SetSupplyMessage(TEXT("喷火！"), Now);
+            OnAreaSkillRequestedEvent.Broadcast(Supply);
             break;
         case EBeachSupply::Birds:
-            PerformBirdStrike();
             SetSupplyMessage(TEXT("飞鸟突袭！"), Now);
+            OnAreaSkillRequestedEvent.Broadcast(Supply);
             break;
         default:
             break;
@@ -442,119 +442,48 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply, float Now)
         Session->Profile->Gold);
 }
 
-void UBeachLogicCluster::PerformFirestorm()
+int32 UBeachLogicCluster::ApplyAreaSkillTargets(EBeachSupply Supply, const TArray<FGuid>& TargetGuids)
 {
-    ABeachGameMode* GameMode = OwnerGameMode.Get();
-    if (!GameMode || !SupplyData.IsValid())
+    if (!bInitialized || !SupplyData.IsValid() || !CampaignData.IsValid() || !EnemyHandler.IsValid()
+        || !CampaignData->IsCombatActive() || CampaignData->IsFinished())
     {
-        return;
+        return 0;
     }
-    auto* Turret = Cast<ABeachTurret>(UGameplayStatics::GetPlayerPawn(GameMode, 0));
-    if (!Turret)
+    if (Supply != EBeachSupply::Firestorm && Supply != EBeachSupply::Birds)
     {
-        return;
+        return 0;
     }
-    UWorld* World = GameMode->GetWorld();
-    FVector Center = Turret->CalculateAimPoint();
-    FVector Offset = Center - Turret->GetActorLocation();
-    const FBeachSupplyConfig* SupplyConfig = SupplyData->config;
-    if (Offset.Size2D() > SupplyConfig->FirestormAimMaxDistance || Offset.Size2D() < SupplyConfig->FirestormAimMinDistance)
+    const float Damage = Supply == EBeachSupply::Firestorm
+        ? SupplyData->config->FirestormDamage
+        : SupplyData->config->BirdStrikeDamage;
+    const bool bNeedsAirTarget = Supply == EBeachSupply::Birds;
+    TSet<FGuid> Applied;
+    int32 HitCount = 0;
+    for (const FGuid& Guid : TargetGuids)
     {
-        Center = Turret->GetActorLocation() + Turret->YawPivot->GetForwardVector() * SupplyConfig->FirestormFallbackAimDistance;
-    }
-    FHitResult Ground;
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(FirestormGround), true, Turret);
-    if (World->LineTraceSingleByChannel(
-        Ground,
-        Center + FVector(0, 0, SupplyConfig->FirestormGroundProbeUp),
-        Center - FVector(0, 0, SupplyConfig->FirestormGroundProbeDown),
-        ECC_Visibility,
-        Query))
-    {
-        Center = Ground.ImpactPoint;
-    }
-    if (auto* System = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Vefects/Free_Fire/Shared/Particles/NS_Fire_Floor_02.NS_Fire_Floor_02")))
-    {
-        for (int32 Index = 0; Index < 5; ++Index)
+        if (Applied.Contains(Guid) || !LiveEnemies.Contains(Guid))
         {
-            const float Angle = Index * 2 * PI / 5;
-            const FVector Position = Center + FVector(FMath::Cos(Angle) * 260, FMath::Sin(Angle) * 260, 0);
-            if (auto* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GameMode, System, Position, FRotator::ZeroRotator, FVector(2.5), true, true))
-            {
-                FTimerHandle Timer;
-                GameMode->GetWorldTimerManager().SetTimer(
-                    Timer,
-                    FTimerDelegate::CreateWeakLambda(FX, [FX] { FX->Deactivate(); FX->DestroyComponent(); }),
-                    3.f,
-                    false);
-            }
+            continue;
+        }
+        const EBeachEnemyKind Kind = LiveEnemies.FindChecked(Guid);
+        if ((Kind == EBeachEnemyKind::Dragonfly) != bNeedsAirTarget)
+        {
+            continue;
+        }
+        const TSharedPtr<TBeachEnemyData> Enemy = EnemyHandler->FindMutableData(Guid);
+        if (!Enemy.IsValid() || Enemy->IsDead() || Enemy->IsResolved())
+        {
+            continue;
+        }
+        const float Before = Enemy->GetHp();
+        Enemy->ApplyDamage(Damage);
+        if (Enemy->GetHp() < Before)
+        {
+            Applied.Add(Guid);
+            ++HitCount;
         }
     }
-    TArray<ABeachEnemy*> Targets;
-    for (TActorIterator<ABeachEnemy> It(World); It; ++It)
-    {
-        if (It->data.IsValid() && It->data->GetHp() > 0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(), Center) < SupplyConfig->FirestormTargetRadius)
-        {
-            Targets.Add(*It);
-        }
-    }
-    for (ABeachEnemy* Target : Targets)
-    {
-        UGameplayStatics::ApplyDamage(Target, SupplyConfig->FirestormDamage, Turret->GetController(), Turret, UDamageType::StaticClass());
-    }
-}
-
-void UBeachLogicCluster::PerformBirdStrike()
-{
-    ABeachGameMode* GameMode = OwnerGameMode.Get();
-    if (!GameMode || !SupplyData.IsValid())
-    {
-        return;
-    }
-    auto* Turret = Cast<ABeachTurret>(UGameplayStatics::GetPlayerPawn(GameMode, 0));
-    if (!Turret)
-    {
-        return;
-    }
-    UWorld* World = GameMode->GetWorld();
-    const FBeachSupplyConfig* SupplyConfig = SupplyData->config;
-    TArray<ABeachEnemy*> Targets;
-    for (TActorIterator<ABeachEnemy> It(World); It; ++It)
-    {
-        if (It->data.IsValid() && It->data->GetHp() > 0 && It->IsAirborne()
-            && FVector::Dist(It->GetActorLocation(), Turret->GetActorLocation()) < SupplyConfig->BirdStrikeSearchRadius)
-        {
-            Targets.Add(*It);
-        }
-    }
-    for (ABeachEnemy* Target : Targets)
-    {
-        const FVector Destination = Target->GetActorLocation();
-        for (int32 Index = 0; Index < 3; ++Index)
-        {
-            const FVector Start = Turret->GetActorLocation()
-                + Turret->GetActorRightVector() * (Index - 1) * 140
-                + FVector(0, 0, 300 + Index * 100);
-            if (auto* Bird = World->SpawnActor<ABeachBirdEffect>(Start, (Destination - Start).Rotation()))
-            {
-                Bird->Initialize(Destination);
-            }
-        }
-        UGameplayStatics::ApplyDamage(Target, SupplyConfig->BirdStrikeDamage, Turret->GetController(), Turret, UDamageType::StaticClass());
-    }
-    if (Targets.IsEmpty())
-    {
-        for (int32 Index = 0; Index < 4; ++Index)
-        {
-            FVector Start = Turret->GetActorLocation()
-                + Turret->GetActorRightVector() * (Index - 1.5f) * 120
-                + FVector(0, 0, 320);
-            if (auto* Bird = World->SpawnActor<ABeachBirdEffect>(Start, Turret->GetActorRotation()))
-            {
-                Bird->Initialize(Start + Turret->GetActorForwardVector() * 2200 + FVector(0, 0, 200));
-            }
-        }
-    }
+    return HitCount;
 }
 
 void UBeachLogicCluster::EndMatchResult(bool bWon)
@@ -581,9 +510,9 @@ void UBeachLogicCluster::EndMatchResult(bool bWon)
             {
                 Session->AwardNoodles();
             }
-            GameMode->PlayMatchEnding(true);
         }
     }
+    OnMatchEndedEvent.Broadcast(bWon);
 }
 
 void UBeachLogicCluster::ResolveWaveEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData, bool bKilled)
@@ -644,10 +573,7 @@ void UBeachLogicCluster::ResolveWaveEnemy(const TBeachDataHandle<const TBeachEne
 
     if (CampaignData->GetActiveEnemies() == 0 && CampaignData->GetRemaining() == 0)
     {
-        if (ABeachGameMode* GameMode = OwnerGameMode.Get())
-        {
-            CampaignData->ScheduleNextWave(GameMode->GetWorld()->GetTimeSeconds());
-        }
+        CampaignData->ScheduleNextWave(CurrentTime);
     }
 }
 
@@ -733,30 +659,24 @@ void UBeachLogicCluster::RefreshLiveEnemies()
 
 void UBeachLogicCluster::StartNextSegment()
 {
-    ABeachGameMode* GameMode = OwnerGameMode.Get();
-    if (!CampaignData.IsValid() || !GameMode)
+    if (!CampaignData.IsValid())
     {
-        return;
-    }
-    if (!GameMode->HasIntroDirector())
-    {
-        EndMatchResult(true);
         return;
     }
 
     if (CampaignData->IsAirCombat())
     {
-        GameMode->EndCombatForTravel();
         CampaignData->AdvanceAfterAirPhase();
         LiveEnemies.Reset();
         RequeuedKinds.Reset();
-        GameMode->PlayStageLandingPresentation();
+        PendingSpawnRequests.Reset();
+        OnStageLandingRequestedEvent.Broadcast();
         UE_LOG(LogTemp, Display, TEXT("CAMPAIGN_LANDING station=%d"), CampaignData->GetStage());
     }
     else if (CampaignData->GetStage() < CampaignData->config->Stages.Num())
     {
-        GameMode->EndCombatForTravel();
-        GameMode->PlayStageFlightPresentation(CampaignData->GetStage() + 1);
+        CampaignData->EndCombat();
+        OnStageFlightRequestedEvent.Broadcast(CampaignData->GetStage() + 1);
         UE_LOG(LogTemp, Display, TEXT("CAMPAIGN_TAKEOFF station=%d"), CampaignData->GetStage());
     }
     else
@@ -771,6 +691,7 @@ void UBeachLogicCluster::UpdateWaves(float Now)
     {
         return;
     }
+    CurrentTime = Now;
 
     RefreshLiveEnemies();
     const FBeachStageConfig* StageConfig = CampaignData->GetStageConfig();

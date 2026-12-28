@@ -21,6 +21,10 @@ class ABeachGameMode;
 class UBeachDataSubsystem;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FBeachEnemySpawnRequestedEvent, FGuid RequestId, EBeachEnemyKind Kind);
+DECLARE_MULTICAST_DELEGATE_OneParam(FBeachAreaSkillRequestedEvent, EBeachSupply Supply);
+DECLARE_MULTICAST_DELEGATE(FBeachStageLandingRequestedEvent);
+DECLARE_MULTICAST_DELEGATE_OneParam(FBeachStageFlightRequestedEvent, int32 NextStation);
+DECLARE_MULTICAST_DELEGATE_OneParam(FBeachMatchEndedEvent, bool bVictory);
 
 struct FBeachPendingEnemySpawn
 {
@@ -98,6 +102,8 @@ public:
     /** Presentation calls this after choosing a world transform for a SpawnRequested event. */
     TBeachDataHandle<const TBeachEnemyData> CreateEnemyDataForRequest(const FGuid& RequestId);
     void RejectEnemySpawnRequest(const FGuid& RequestId);
+    /** Presentation performs spatial targeting/effects, then reports the selected enemy GUIDs here. */
+    int32 ApplyAreaSkillTargets(EBeachSupply Supply, const TArray<FGuid>& TargetGuids);
 
     /**
      * Removes a terminal enemy from the roster, applies rewards or base damage,
@@ -119,8 +125,6 @@ private:
     void RefreshLiveEnemies();
     void StartNextSegment();
     void SetSupplyMessage(const FString& Text, float Now);
-    void PerformFirestorm();
-    void PerformBirdStrike();
     TSharedPtr<TBeachEnemyData> FindMutableEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData) const;
     TSharedPtr<TBeachProjectileData> FindMutableProjectile(const TBeachDataHandle<const TBeachProjectileData>& ProjectileData) const;
     TSharedPtr<TBeachTurretData> FindMutableTurret(const TBeachDataHandle<const TBeachTurretData>& InTurretData) const;
@@ -139,6 +143,7 @@ private:
     TMap<FGuid, EBeachEnemyKind> LiveEnemies;
     TArray<EBeachEnemyKind> RequeuedKinds;
     float NextSpawnTime = 0.f;
+    float CurrentTime = 0.f;
     int32 WaveSpawnCursor = 0;
     TMap<FGuid, FBeachPendingEnemySpawn> PendingSpawnRequests;
     bool bInitialized = false;
@@ -146,4 +151,8 @@ private:
 public:
     /** Zero-ownership request fact. Presentation computes the world transform and then calls CreateEnemyDataForRequest. */
     mutable FBeachEnemySpawnRequestedEvent OnEnemySpawnRequestedEvent;
+    mutable FBeachAreaSkillRequestedEvent OnAreaSkillRequestedEvent;
+    mutable FBeachStageLandingRequestedEvent OnStageLandingRequestedEvent;
+    mutable FBeachStageFlightRequestedEvent OnStageFlightRequestedEvent;
+    mutable FBeachMatchEndedEvent OnMatchEndedEvent;
 };

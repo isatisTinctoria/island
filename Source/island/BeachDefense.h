@@ -263,8 +263,16 @@ private:
     void SyncSupplyMirrors();
     void ApplyCombatStartPresentation();
     void HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyKind Kind);
+    void HandleAreaSkillRequestedEvent(EBeachSupply Supply);
+    void HandleStageLandingRequestedEvent();
+    void HandleStageFlightRequestedEvent(int32 NextStation);
+    void HandleMatchEndedEvent(bool bVictory);
     bool FindGroundSpawn(const APawn* Pawn,float ForwardDistance,float Lateral,float Radius,float HalfHeight,const AActor* Ignore,FVector& Result) const;
     FDelegateHandle EnemySpawnRequestedHandle;
+    FDelegateHandle AreaSkillRequestedHandle;
+    FDelegateHandle StageLandingRequestedHandle;
+    FDelegateHandle StageFlightRequestedHandle;
+    FDelegateHandle MatchEndedHandle;
     int32 PresentationSpawnIndex=0;
     float CombatStartTime = 0;
     UPROPERTY() TObjectPtr<class ABeachIntroDirector> IntroDirector;
