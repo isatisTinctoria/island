@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "Data/BeachEnemyData.h"
+#include "Storage/BeachStorageManager.h"
 #include "BeachLogicCluster.generated.h"
 
 class FBeachEventHub;
@@ -36,14 +37,20 @@ public:
         return EventHub;
     }
 
+    FBeachStorageManager* GetStorageManager() const
+    {
+        return StorageManager.Get();
+    }
+
     /**
      * Central combat entry for enemy health changes. Cross-module reactions
      * such as rewards and wave progression will be attached here.
      */
-    bool ApplyEnemyDamage(TBeachEnemyData<FBeachEnemyConfig>& EnemyData, float Damage);
+    bool ApplyEnemyDamage(TBeachEnemyData& EnemyData, float Damage);
 
 private:
     TWeakObjectPtr<UBeachDataSubsystem> DataSubsystem;
     FBeachEventHub* EventHub = nullptr;
+    TUniquePtr<FBeachStorageManager> StorageManager;
     bool bInitialized = false;
 };

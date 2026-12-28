@@ -5,58 +5,55 @@
 #include "Data/BeachData.h"
 #include "Events/BeachEventHub.h"
 
-#include <type_traits>
-
 /**
- * Runtime enemy state. There is one instance for each live enemy.
+ * Runtime state for one regular enemy. Data is pure C++; a presentation
+ * Object owns the instance through TUniquePtr and reads it through getters.
  */
-template <class TConfig>
-class TBeachEnemyData final : public TBeachData<TConfig>
+class TBeachEnemyData final : public TBeachData<FBeachEnemyConfig>
 {
-    static_assert(std::is_base_of_v<FBeachEnemyConfig, TConfig>, "TConfig must derive from FBeachEnemyConfig");
+    using Base = TBeachData<FBeachEnemyConfig>;
 
 public:
-    using ConfigType = TConfig;
+    float GetHp() const
+    {
+        return hp;
+    }
 
-    float hp = 0.f;
-    float maxHp = 0.f;
-    float runtimeSpeed = 0.f;
-    float contactDamage = 0.f;
-    bool bDead = false;
-    bool bResolved = false;
+    float GetMaxHp() const
+    {
+        return maxHp;
+    }
+
+    float GetRuntimeSpeed() const
+    {
+        return runtimeSpeed;
+    }
+
+    float GetContactDamage() const
+    {
+        return contactDamage;
+    }
+
+    bool IsDead() const
+    {
+        return bDead;
+    }
+
+    bool IsResolved() const
+    {
+        return bResolved;
+    }
 
     void Initialize() override
     {
-        // No owned sub-objects yet. Kept explicit so future status collections
-        // can be created here exactly once.
+        Base::Initialize();
     }
 
-    void ReloadDataByConfig() override
+    FBeachCacheData ToCacheData() override
     {
-        check(this->config != nullptr);
-
-        maxHp = this->config->MaxHealth;
-        hp = maxHp;
-        runtimeSpeed = this->config->MoveSpeed;
-        contactDamage = this->config->ContactDamage;
-        bDead = false;
-        bResolved = false;
-    }
-
-    void ReloadDataByData() override
-    {
-        // Enemy instances have no persisted fields.
-    }
-
-    void UpdateValue() override
-    {
-        check(this->config != nullptr);
-
-        maxHp = FMath::Max(0.f, this->config->MaxHealth);
-        hp = FMath::Clamp(hp, 0.f, maxHp);
-        runtimeSpeed = FMath::Max(0.f, runtimeSpeed);
-        contactDamage = FMath::Max(0.f, contactDamage);
-        bDead = hp <= 0.f;
+        cacheData.clear();
+        // Regular enemies have no persisted fields.
+        return Base::ToCacheData();
     }
 
     void OnDestroy() override
@@ -64,6 +61,7 @@ public:
         bResolved = true;
         bDead = true;
         hp = 0.f;
+        Base::OnDestroy();
     }
 
     /**
@@ -76,7 +74,8 @@ public:
         hp = maxHp;
         runtimeSpeed = FMath::Max(0.f, InSpeed);
         contactDamage = FMath::Max(0.f, InDamage);
-        bDead = bResolved = false;
+        bDead = false;
+        bResolved = false;
     }
 
     /**
@@ -108,20 +107,53 @@ public:
         hp = FMath::Max(0.f, hp - Damage);
         bDead = hp <= 0.f;
 
-        if (this->eventHub != nullptr && !FMath::IsNearlyEqual(OldHealth, hp))
+        if (eventHub != nullptr && !FMath::IsNearlyEqual(OldHealth, hp))
         {
             FBeachHealthChangedEvent Event;
-            Event.RuntimeId = this->RuntimeId;
-            Event.ConfigId = this->config->GetConfigId();
+            Event.DataId = id;
+            Event.DataGuid = guid;
+            Event.ConfigId = config->GetConfigId();
             Event.OldHealth = OldHealth;
             Event.NewHealth = hp;
             Event.MaxHealth = maxHp;
             Event.bDead = bDead;
-            this->eventHub->OnHealthChanged.Broadcast(Event);
+            eventHub->OnHealthChanged.Broadcast(Event);
         }
 
         return bDead;
     }
-};
 
-using FBeachEnemyData = TBeachEnemyData<FBeachEnemyConfig>;
+protected:
+    void ReloadDataByConfig() override
+    {
+        Base::ReloadDataByConfig();
+        check(config != nullptr);
+
+        maxHp = FMath::Max(0.f, config->MaxHealth);
+        hp = maxHp;
+        runtimeSpeed = FMath::Max(0.f, config->MoveSpeed);
+        contactDamage = FMath::Max(0.f, config->ContactDamage);
+        bDead = false;
+        bResolved = false;
+    }
+
+    void ReloadDataByData(const FBeachCacheData& InData) override
+    {
+        // Base applies config defaults, then copies InData into cacheData.
+        Base::ReloadDataByData(InData);
+        // Regular enemies have no persisted fields to overlay.
+    }
+
+    void UpdateValue() override
+    {
+        // No linked lists, indexes, or sorted views are built for enemy data.
+    }
+
+private:
+    float hp = 0.f;
+    float maxHp = 0.f;
+    float runtimeSpeed = 0.f;
+    float contactDamage = 0.f;
+    bool bDead = false;
+    bool bResolved = false;
+};

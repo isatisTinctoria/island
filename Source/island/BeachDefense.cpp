@@ -180,7 +180,7 @@ bool ABeachTurret::TraceAim(FHitResult& Hit) const
         const FVector Limit=bDirectHit?Hit.ImpactPoint:End;
         if (GetWorld()->SweepSingleByChannel(Assist,Start,Limit,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(20.f),Params))
         {
-            if (const auto* Enemy=Cast<ABeachEnemy>(Assist.GetActor());Enemy && Enemy->IsAirborne() && Enemy->data.IsValid() && Enemy->data->hp>0)
+            if (const auto* Enemy=Cast<ABeachEnemy>(Assist.GetActor());Enemy && Enemy->IsAirborne() && Enemy->data.IsValid() && Enemy->data->GetHp()>0)
             {
                 Hit=Assist;
                 return true;
@@ -204,7 +204,7 @@ void ABeachTurret::SpawnRound(FVector AimPoint)
     ABeachEnemy* AirTarget=nullptr;
     if (GM && GM->bAirCombat && TraceAim(AirHit))
     {
-        if (auto* Enemy=Cast<ABeachEnemy>(AirHit.GetActor());Enemy && Enemy->IsAirborne() && Enemy->data.IsValid() && Enemy->data->hp>0)
+        if (auto* Enemy=Cast<ABeachEnemy>(AirHit.GetActor());Enemy && Enemy->IsAirborne() && Enemy->data.IsValid() && Enemy->data->GetHp()>0)
         {
             AirTarget=Enemy;
             AimPoint=AirHit.ImpactPoint;
@@ -273,13 +273,13 @@ void ABeachProjectile::OnHit(UPrimitiveComponent*, AActor* Other, UPrimitiveComp
 bool ABeachProjectile::DamageEnemy(AActor* Target)
 {
     auto* Enemy=Cast<ABeachEnemy>(Target);
-    if (!IsValid(Enemy) || !Enemy->data.IsValid() || Enemy->data->hp<=0) return false;
-    const float Before=Enemy->data->hp;
+    if (!IsValid(Enemy) || !Enemy->data.IsValid() || Enemy->data->GetHp()<=0) return false;
+    const float Before=Enemy->data->GetHp();
     UGameplayStatics::ApplyDamage(Enemy,Damage,GetInstigatorController(),this,UDamageType::StaticClass());
-    if (Enemy->data->hp<Before)
+    if (Enemy->data->GetHp()<Before)
     {
         if (Enemy->IsAirborne())
-            UE_LOG(LogTemp,Display,TEXT("AIR_DAMAGE target=%s damage=%.0f health=%.0f->%.0f"),*Enemy->GetName(),Damage,Before,Enemy->data->hp);
+            UE_LOG(LogTemp,Display,TEXT("AIR_DAMAGE target=%s damage=%.0f health=%.0f->%.0f"),*Enemy->GetName(),Damage,Before,Enemy->data->GetHp());
     }
     return true;
 }
@@ -408,7 +408,7 @@ void ABeachEnemy::BeginPlay()
     Super::BeginPlay();
     if (!data.IsValid()) ConfigureKind(Kind);
     if (!data.IsValid()) return;
-    const float MovementSpeed=data->runtimeSpeed;
+    const float MovementSpeed=data->GetRuntimeSpeed();
     LastGroundProgress=GetWorld()->GetTimeSeconds(); NextProgressCheck=LastGroundProgress+1.f; GetCharacterMovement()->MaxWalkSpeed=MovementSpeed; GetCharacterMovement()->MaxFlySpeed=MovementSpeed; NextWebTime=GetWorld()->GetTimeSeconds()+2.7f; if (IsAirborne()) { GetCharacterMovement()->SetMovementMode(MOVE_Flying); if (auto* Anim=Asset<UAnimationAsset>(TEXT("/Game/Cinematic_Dragonfly/Animations/ANIM_TestSample.ANIM_TestSample"))) WingedMount->PlayAnimation(Anim,true); }
     if (auto* Anim=Asset<UAnimationAsset>((Kind==EBeachEnemyKind::Soldier || Kind==EBeachEnemyKind::Runner)?TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Walk_InPlace.A_MM_Walk_InPlace"):TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Idle.A_MM_Idle"))) { GetMesh()->PlayAnimation(Anim,true); GetMesh()->SetPlayRate(Kind==EBeachEnemyKind::Runner?2.25f:1.22f); }
     if (Kind==EBeachEnemyKind::Ant || Kind==EBeachEnemyKind::Spider || Kind==EBeachEnemyKind::Dragonfly)
@@ -569,7 +569,7 @@ void ABeachEnemy::EndPlay(const EEndPlayReason::Type EndPlayReason)
 }
 void ABeachEnemy::CheckGroundProgress()
 {
-    if (!data.IsValid() || IsAirborne() || data->bResolved) return;
+    if (!data.IsValid() || IsAirborne() || data->IsResolved()) return;
     const float Now=GetWorld()->GetTimeSeconds();
     if (Now<NextProgressCheck) return;
     NextProgressCheck=Now+1.f;
@@ -600,7 +600,7 @@ void ABeachEnemy::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (!data.IsValid()) return;
-    if (data->bResolved)
+    if (data->IsResolved())
     {
         if (IsAirborne() && !bAirCrashLanded)
         {
@@ -637,9 +637,9 @@ void ABeachEnemy::Tick(float DeltaSeconds)
     }
     if (Mode(this) && Mode(this)->bCombatActive && !Mode(this)->bFinished)
     {
-        if (data->hp<=0) { Die(); return; }
+        if (data->GetHp()<=0) { Die(); return; }
         Advance(DeltaSeconds);
-        if (!data.IsValid() || data->bResolved) return;
+        if (!data.IsValid() || data->IsResolved()) return;
         CheckGroundProgress();
         if (IsActorBeingDestroyed()) return;
         if (Kind==EBeachEnemyKind::Spider && GetWorld()->GetTimeSeconds()>=NextWebTime)
@@ -669,7 +669,7 @@ void ABeachEnemy::CheckReachedDefence()
 {
     auto* Pawn = UGameplayStatics::GetPlayerPawn(this,0);
     const double Distance=Pawn?(IsAirborne()?FVector::Dist(Pawn->GetActorLocation()+FVector(0,0,150),GetActorLocation()):FVector::Dist2D(Pawn->GetActorLocation(),GetActorLocation())):1.e9;
-    if (data.IsValid() && !data->bResolved && Pawn && Distance < 285) {
+    if (data.IsValid() && !data->IsResolved() && Pawn && Distance < 285) {
         data->MarkResolved(false);
         if (auto* GM = Mode(this)) GM->ResolveWaveEnemy(this,false);
         Destroy();
@@ -690,7 +690,7 @@ bool ABeachEnemy::ReduceHealth(float Damage)
 }
 void ABeachEnemy::Die()
 {
-    if (!data.IsValid() || data->bResolved) return;
+    if (!data.IsValid() || data->IsResolved()) return;
     data->MarkResolved(true);
     const FVector LastVelocity=GetVelocity();
     if (auto* GM=Mode(this)) GM->ResolveWaveEnemy(this,true);
@@ -1043,7 +1043,7 @@ void ABeachGameMode::PerformFirestorm()
     }
     TArray<ABeachEnemy*> Targets;
     for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
-        if (It->data.IsValid() && It->data->hp>0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(),Center)<780) Targets.Add(*It);
+        if (It->data.IsValid() && It->data->GetHp()>0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(),Center)<780) Targets.Add(*It);
     for (auto* Target:Targets) UGameplayStatics::ApplyDamage(Target,190,Turret->GetController(),Turret,UDamageType::StaticClass());
 }
 void ABeachGameMode::PerformBirdStrike()
@@ -1052,7 +1052,7 @@ void ABeachGameMode::PerformBirdStrike()
     if (!Turret) return;
     TArray<ABeachEnemy*> Targets;
     for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
-        if (It->data.IsValid() && It->data->hp>0 && It->IsAirborne() && FVector::Dist(It->GetActorLocation(),Turret->GetActorLocation())<4500) Targets.Add(*It);
+        if (It->data.IsValid() && It->data->GetHp()>0 && It->IsAirborne() && FVector::Dist(It->GetActorLocation(),Turret->GetActorLocation())<4500) Targets.Add(*It);
     for (auto* Target:Targets)
     {
         const FVector Destination=Target->GetActorLocation();
@@ -1156,7 +1156,7 @@ void ABeachGameMode::TickDemo()
         if (!CrashObservation.IsValid())
         {
             for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
-                if (It->IsAirborne() && It->data.IsValid() && It->data->hp<=0) { CrashObservation=*It; CrashObservedAt=GetWorld()->GetTimeSeconds(); break; }
+                if (It->IsAirborne() && It->data.IsValid() && It->data->GetHp()<=0) { CrashObservation=*It; CrashObservedAt=GetWorld()->GetTimeSeconds(); break; }
         }
         if (CrashObservation.IsValid())
         {
@@ -1181,12 +1181,12 @@ void ABeachGameMode::TickDemo()
     double Closest=1.e12;
     for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
     {
-        if (!It->data.IsValid() || It->data->hp<=0) continue;
+        if (!It->data.IsValid() || It->data->GetHp()<=0) continue;
         if (bWaveRecoveryTest && RecoveryTestAnt.Get()==*It && FVector::Dist2D(It->GetActorLocation(),Turret->GetActorLocation())>4500) continue;
         const double Dist=FVector::DistSquared(It->GetActorLocation(),Turret->GetActorLocation());
         if (Dist<Closest) { Closest=Dist; Target=*It; }
     }
-    if (bMountCombatCheck && ObservedMount.IsValid() && ObservedMount->data.IsValid() && ObservedMount->data->hp>0) Target=ObservedMount.Get();
+    if (bMountCombatCheck && ObservedMount.IsValid() && ObservedMount->data.IsValid() && ObservedMount->data->GetHp()>0) Target=ObservedMount.Get();
     if (!Target) return;
     if (bMountCombatCheck && Target->Kind>=EBeachEnemyKind::Ant && !CapturedMountKinds.Contains(Target->Kind) && !ObservedMount.IsValid())
     {
@@ -1196,14 +1196,14 @@ void ABeachGameMode::TickDemo()
     FVector Aim=Target->GetAimLocation();
     if (bAirZoneTest && Target->IsAirborne())
     {
-        const FName Zone=Target->data->hp>66.f?(Kills%2==0?FName(TEXT("AirTail6")):FName(TEXT("AirWingFL"))):Target->data->hp>32.f?FName(TEXT("AirRiderChest")):FName(TEXT("AirHead"));
+        const FName Zone=Target->data->GetHp()>66.f?(Kills%2==0?FName(TEXT("AirTail6")):FName(TEXT("AirWingFL"))):Target->data->GetHp()>32.f?FName(TEXT("AirRiderChest")):FName(TEXT("AirHead"));
         Aim=Target->GetAirHitAimLocation(Zone);
     }
     const FRotator Delta=((Aim-Turret->Camera->GetComponentLocation()).Rotation()-Turret->Camera->GetComponentRotation()).GetNormalized();
     Turret->AimInput(FVector2D(FMath::Clamp(Delta.Yaw,-3.f,3.f)/Turret->Sensitivity,FMath::Clamp(Delta.Pitch,-3.f,3.f)/Turret->Sensitivity));
     if (bMountCombatCheck && ObservedMount.IsValid())
     {
-        if (ObservedMount->data.IsValid() && ObservedMount->data->hp<=0) ObservedMount.Reset();
+        if (ObservedMount->data.IsValid() && ObservedMount->data->GetHp()<=0) ObservedMount.Reset();
         else
         {
             const float Elapsed=GetWorld()->GetTimeSeconds()-MountObservationTime;
@@ -1398,7 +1398,7 @@ void ABeachGameMode::ReportEnemy(bool bKilled)
     {
         auto* Enemy=Pair.Key.Get();
         if (!Enemy) continue;
-        if (Enemy->data.IsValid() && ((bKilled && Enemy->data->hp<=0) || (!bKilled && Pawn && FVector::Dist2D(Pawn->GetActorLocation(),Enemy->GetActorLocation())<285)))
+        if (Enemy->data.IsValid() && ((bKilled && Enemy->data->GetHp()<=0) || (!bKilled && Pawn && FVector::Dist2D(Pawn->GetActorLocation(),Enemy->GetActorLocation())<285)))
         { Candidate=Enemy; break; }
     }
     if (Candidate) { if (bKilled) Candidate->Die(); else Candidate->CheckReachedDefence(); }
@@ -1413,7 +1413,7 @@ void ABeachGameMode::ResolveWaveEnemy(ABeachEnemy* Enemy,bool bKilled)
         ++Kills;
         if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance())) Session->RecordKill(Enemy->Kind);
     }
-    else if (Enemy->data.IsValid()) Health=FMath::Max(0.f,Health-Enemy->data->contactDamage);
+    else if (Enemy->data.IsValid()) Health=FMath::Max(0.f,Health-Enemy->data->GetContactDamage());
     UE_LOG(LogTemp,Display,TEXT("DEFENCE_RESOLVED kind=%d killed=%d kills=%d health=%.0f active=%d"),static_cast<int32>(Enemy->Kind),bKilled,Kills,Health,ActiveEnemies);
     if (Health<=0) { EndMatchResult(false); return; }
     if (ActiveEnemies==0 && Remaining==0) NextWaveTime=GetWorld()->GetTimeSeconds()+3.5f;
@@ -1609,7 +1609,6 @@ void ABeachHUD::DrawHUD()
         DrawText(TEXT("PRESS R TO REDEPLOY"),Dark,X-117,Y+53,GEngine->GetSmallFont(),1.3);
     }
 }
-
 
 
 

@@ -19,6 +19,15 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
 
     DataSubsystem = InDataSubsystem;
     EventHub = InDataSubsystem->GetEventHub();
+    StorageManager = MakeUnique<FBeachStorageManager>();
+    if (!StorageManager->Initialize())
+    {
+        StorageManager.Reset();
+        EventHub = nullptr;
+        DataSubsystem.Reset();
+        UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_STORAGE_INIT_FAILED"));
+        return;
+    }
     bInitialized = true;
 
     UE_LOG(LogBeachLogicCluster, Display, TEXT("BEACH_LOGIC_READY"));
@@ -32,6 +41,15 @@ void UBeachLogicCluster::Shutdown()
     }
 
     bInitialized = false;
+    if (StorageManager.IsValid())
+    {
+        if (StorageManager->IsDirtyForDisk() && !StorageManager->FlushToDisk())
+        {
+            UE_LOG(LogBeachLogicCluster, Warning, TEXT("BEACH_LOGIC_FINAL_FLUSH_FAILED"));
+        }
+        StorageManager->Shutdown();
+        StorageManager.Reset();
+    }
     EventHub = nullptr;
     DataSubsystem.Reset();
 
@@ -43,11 +61,11 @@ UBeachDataSubsystem* UBeachLogicCluster::GetDataSubsystem() const
     return DataSubsystem.Get();
 }
 
-bool UBeachLogicCluster::ApplyEnemyDamage(TBeachEnemyData<FBeachEnemyConfig>& EnemyData, float Damage)
+bool UBeachLogicCluster::ApplyEnemyDamage(TBeachEnemyData& EnemyData, float Damage)
 {
     if (!bInitialized)
     {
-        return EnemyData.bDead;
+        return EnemyData.IsDead();
     }
 
     return EnemyData.ApplyDamage(Damage);

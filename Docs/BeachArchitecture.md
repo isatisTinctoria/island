@@ -1,137 +1,202 @@
-# 海岛防御架构基础层
+# 海岛防御架构现状
 
-当前分支 `dev-0.1.0` 的状态是“基础框架完成，敌人数据迁移试点完成”。
-敌人 Actor 已持有并驱动 `TBeachEnemyData`，世界生成、波次推进、奖励和
-其余 UI 仍由旧 GameMode/Widget 驱动；炮台、炮弹、经济与序章尚未迁移。
+当前分支 `dev-0.1.0` 已完成“基础框架 + 敌人迁移试点 + 数据缓存与存储基础层”。
+炮台、炮弹、波次推进、经济、序章和大部分 UI 仍在旧代码中运行，后续按纵向
+切片继续迁移。
 
-## 分层与命名
+## 分层
 
 | 层 | 形式 | 职责 |
 |---|---|---|
-| Config | 纯 C++ `FXXXConfig` | 不可变配置，值由构造函数初始化 |
-| Data | 纯 C++ 模板 `TXXXData<TConfig>` | 一个实体的可变运行时状态 |
-| Handler | 纯 C++ 模板 `TBeachDataHandler<TData>` | 查找配置、创建 Data、调用生命周期 |
-| Object | `UCLASS`，后续以 `XXXObject` 命名 | 持有 Data，负责场景表现和引擎交互 |
-| Logic | `UBeachLogicCluster` | 后续承载跨模块玩法流程 |
-| Host | `UBeachDataSubsystem` | GameInstance 级宿主，拥有 Config/Handler/EventHub |
+| Config | 纯 C++ `FXXXConfig` | 不可变配置；字段 `const`，Config 指针只能指向 Config |
+| Data | 纯 C++ `TXXXData : TBeachData<具体Config>` | 运行时状态、受保护加载钩子、内部结构重建 |
+| Cache | 纯 C++ `FBeachCacheData` | 加载/导出暂存，封闭 `std::variant` 值集合 |
+| Handler | 纯 C++ `TBeachDataHandler<TData>` | 配置查找、创建/销毁、分配运行时 id 与稳定 GUID |
+| Storage | 纯 C++ `FBeachStorageManager` | 逻辑层持有，帧内收集、帧末内存提交、显式落盘 |
+| Host | `UBeachDataSubsystem` | GameInstance 级宿主，拥有 Config、Handler、EventHub |
+| Logic | `UBeachLogicCluster` | 跨模块逻辑入口，持有存储管理器 |
+| Object | `ABeachEnemy` 等 `UCLASS` | 表现与引擎交互，经 `TUniquePtr` 持有 Data |
+| UI | Widget / Canvas HUD | 只读 Data 或订阅事件进行显示 |
 
-Config 字段声明为 `const`，Config 之间的引用也只能是指向其他 Config 的
-`const` 裸指针。Data 的 `config` 是基类 `TBeachData<TConfig>` 中的强类型
-裸指针，不需要转换，也不参与 UObject GC。
+现有类名保持原样，不进行 `XXXObject` 统一改名。新增命名若与旧类冲突，临时
+追加 `New` 后缀，最后统一清理。
 
 ## 文件
 
 ```text
 Source/island/Config/
-    BeachConfig.h                 FBeachConfig 基类
+    BeachConfig.h                 不可变配置基类
     BeachEnemyConfig.h/.cpp       五类敌人的不可变配置
 Source/island/Data/
-    BeachSaveData.h               Data 读取的纯 C++ 存档负载基类
-    BeachData.h                   TBeachData<TConfig> 基类
-    BeachDataHandler.h            TBeachDataHandler<TData>
-    BeachEnemyData.h              敌人运行时数据模板
-    BeachEnemyDataHandler.h       敌人 Data 的处理器别名
+    BeachCacheData.h/.cpp          variant 缓存值与强类型读写
+    BeachData.h                    TBeachData<TConfig> 生命周期
+    BeachDataHandler.h             TBeachDataHandler<TData>
+    BeachEnemyData.h               具体敌人 Data
+    BeachEnemyDataHandler.h        敌人 Data 处理器别名
 Source/island/Events/
-    BeachEventHub.h               强类型事件中心，目前包含 HealthChanged
+    BeachEventHub.h                强类型事件中心
 Source/island/Logic/
-    BeachLogicCluster.h/.cpp       逻辑层入口骨架
+    BeachLogicCluster.h/.cpp       逻辑聚类骨架
+Source/island/Storage/
+    BeachStorageManager.h/.cpp     存储管理器与后端接口
 Source/island/System/
-    BeachDataSubsystem.h/.cpp     GameInstance 级宿主
+    BeachDataSubsystem.h/.cpp      GameInstance 级宿主
 Source/island/Tests/
-    BeachFrameworkTests.cpp       框架自动化测试
+    BeachFrameworkTests.cpp        自动化测试
 ```
 
-## Data 的固定生命周期
+## Config
 
-`TBeachData<TConfig>` 只定义五个纯虚函数：
+- Config 是普通 C++ 类，所有配置值在构造函数中初始化为 `const`。
+- Config 中的引用只能指向其他 Config。
+- Config 在 GameInstance 启动时创建，保存在 `UBeachDataSubsystem`，整个
+  GameInstance 会话内不销毁、不重载。
+- 旧的 `FBeachEnemySpec` 运行时静态表已删除；敌人数值、金币奖励、图鉴和
+  图标生成改用 `FBeachEnemyConfig`。
 
-1. `Initialize()`：创建对象内部的容器、辅助对象和指针。
-2. `ReloadDataByConfig()`：从 `config` 读取基础值，重置为干净的运行状态。
-3. `ReloadDataByData()`：仅在提供了 `FBeachSaveData` 时调用，覆盖存档字段。
-4. `UpdateValue()`：在配置和存档全部加载后计算最终值、重建派生关系。
-5. `OnDestroy()`：解除关联，随后 Handler 释放对象。
+## Data 与 Cache
 
-Data 不依赖 World、Actor、Widget 或 UObject 反射。Data 不订阅 UI 事件，
-也不在加载阶段广播事件。
+具体 Data 不再是模板，直接继承固定 Config：
 
-Handler 创建 Data 的顺序固定为：
+```cpp
+class TBeachEnemyData final : public TBeachData<FBeachEnemyConfig>;
+```
+
+`TBeachData<TConfig>` 维护：
+
+- `const TConfig* config`：强类型配置裸指针，不参与 GC。
+- `int32 id`：Handler 分配的运行时编号。
+- `FGuid guid`：稳定持久化标识，用作 StorageManager 的 key。
+- `FBeachCacheData cacheData`：加载/导出的暂存区。
+
+公开生命周期：
+
+```text
+Initialize()
+ReloadData(const FBeachCacheData&)
+ToCacheData()
+OnDestroy()
+```
+
+`ReloadData` 是唯一公开加载入口：
+
+- 缓存为空：调用受保护的 `ReloadDataByConfig()`，再调用 `UpdateValue()`。
+- 缓存非空：调用受保护的 `ReloadDataByData()`，再调用 `UpdateValue()`。
+- 基类 `ReloadDataByData` 会先执行配置恢复，再保留传入缓存，派生类随后
+  覆盖存档字段，确保旧存档缺失的新字段保留配置默认值。
+
+三个钩子 `ReloadDataByConfig`、`ReloadDataByData`、`UpdateValue` 均为
+`protected`，对外不暴露，不能由 Handler/UI/Logic 直接调用。
+
+职责：
+
+- `ReloadDataByConfig`：从 Config 重置类型化字段和默认值。
+- `ReloadDataByData`：从 `cacheData` 读取并覆盖持久化字段，处理旧版本/缺失值。
+- `UpdateValue`：仅在全部加载完成后重建类内结构，例如链表、索引、排序视图；
+  不做普通字段 Clamp，也不作为每帧或每次修改后的刷新函数。
+- `OnDestroy`：解除自身关联，清理缓存，随后由 Handler 释放对象。
+
+敌人 Data 只有标量状态，因此 `UpdateValue` 为空实现；这些字段和运行时状态
+通过 private 字段与只读 getter 暴露。写入通过 `ApplyDamage`、
+`ConfigureRuntimeStats`、`MarkResolved` 等命令方法完成。
+
+## FBeachCacheData
+
+缓存值使用封闭的 `std::variant`：
+
+```text
+monostate, bool, char, int32, int64, float, double, string,
+vector<FBeachCacheValue>, unordered_map<string, FBeachCacheValue>
+```
+
+`FBeachCacheData` 提供：
+
+- `setBool/getBool`、`setChar/getChar`、`setInt/getInt`、
+  `setLongLong/getLongLong`、`setFloat/getFloat`、`setDouble/getDouble`、
+  `setString/getString`，以及 `tryGetXxx`。
+- `setArray/getArray`、`setMap/getMap` 和模板化 `setVector<T>/getVector<T>`。
+- 缺失 key 或类型不匹配时：`getXxx` 返回默认值，`tryGetXxx` 返回 false，不抛异常。
+- 类型严格匹配，不自动将字符串/数字互相转换。
+- 不支持任意对象或裸指针原样存入；自定义成员对象通过嵌套 map/array 表达。
+
+Cache 是暂存镜像，不是运行时权威状态；它不提供给 UI 作为普通读取入口。
+
+## Handler 与 GUID
+
+`TBeachDataHandler<TData>` 只调用公共生命周期：
 
 ```text
 MakeUnique<TData>()
-    -> data->config = Config
-    -> data->eventHub = EventHub
-    -> data->saveData = SaveData
-    -> data->RuntimeId = ++NextRuntimeId
-    -> Initialize()
-    -> ReloadDataByConfig()
-    -> [ReloadDataByData()]
-    -> UpdateValue()
+  -> 设置 config / eventHub / id / guid
+  -> Initialize()
+  -> ReloadData(cache 或空缓存)
+  -> 返回 TUniquePtr<TData>
 ```
 
-`TBeachDataHandler<TData>::DestroyData` 先调用 `OnDestroy()`，再 `Reset()`。
-Handler 不拥有 Config，也不拥有实体 Data；后续实体 Data 由 Object 的
-`TUniquePtr<TData>` 持有。
+- `id` 在每个 Handler 内从 1 递增。
+- 未指定 GUID 时生成 `FGuid::NewGuid()`；恢复存档时传入旧 GUID；同一
+  Handler 内重复的活动 GUID 被拒绝。
+- `ReloadData` 走 Data 的公共入口；`DestroyData` 调 `OnDestroy()` 后释放并
+  回收 GUID。
+- Handler 不拥有 Config，也不拥有实体 Data。实体 Data 由对应 Actor 持有。
 
-## 启动与关闭
+## 存储管理器
+
+`UBeachLogicCluster` 持有 `TUniquePtr<FBeachStorageManager>`。管理器的后端
+由 `IBeachStorageBackend` 抽象，当前仅实现逻辑流程和测试用后端；具体文件
+存档适配器尚未接入。
 
 ```text
-GameInstance 启动
-    -> UBeachDataSubsystem::Initialize()
-    -> 创建 5 个 FBeachEnemyConfig
-    -> 创建并初始化 TBeachEnemyDataHandler
-    -> 创建 FBeachEventHub
--> GameMode::BeginPlay()
-    -> 创建 UBeachLogicCluster，注入 DataSubsystem 与 EventHub
+逻辑修改 Data
+  -> LogicCluster 决定需要持久化
+  -> Storage.QueueSave(Record) 或 QueueData(Domain, Data)
+  -> Pending 内同 GUID 以最后一次操作为准
+  -> EndFrame()：只合并到内存 SavedRecords，不写磁盘
+  -> FlushToDisk()：由逻辑层在必要时调用，成功才清 dirty
 ```
 
-关闭顺序：
+记录包含 `Guid / Domain / ConfigId / SchemaVersion / CacheData`。
+删除旧记录必须 `QueueDelete(Guid)`，空缓存不隐式表示删除。落盘失败时
+内存 shadow 与 dirty 状态保留，可重试。每帧写盘被明确禁止为默认策略：
+仅在关键结算、检查点、暂停或退出前等逻辑决定的时点调用 `FlushToDisk()`。
 
-```text
-GameMode::EndPlay()
-    -> LogicCluster::Shutdown()
--> UBeachDataSubsystem::Deinitialize()
-    -> 释放 Handler / 清空事件订阅 / 销毁 EventHub
-    -> 最后销毁 Config
-```
+当前 `UBeachTravelSession` 的旧 `USaveGame` 仍直接保存玩家档案；尚未迁移到
+`FBeachStorageManager`。
 
-裸 `config` 指针能安全存在的前提是 Config 从 GameInstance 启动到销毁一直
-存活。任何由实体 Object 持有的 Data 必须在 Object 销毁时调用
-`Handler.DestroyData`，不能晚于 Config 销毁。
+## 事件与逻辑现状
 
-## 已接入
+- `FBeachHealthChangedEvent` 携带 `DataId / DataGuid / ConfigId / 新旧生命 / 最大生命 / 是否死亡`。
+- `TBeachEnemyData::ApplyDamage` 提交生命后发布事件；`ABeachHUD` 订阅并刷新
+  命中反馈。HUD 在 `EndPlay` 退订。
+- `UBeachLogicCluster::ApplyEnemyDamage` 是伤害逻辑入口；未初始化时不再写入
+  Data，`ABeachEnemy::ReduceHealth` 仅在该入口不可用时回退直接调用 Data。
+- `UBeachStatusWidget` 和 `UBeachIntroWidget` 仍在 Tick 中拉取旧状态。
+- 逻辑事件（敌人击杀、波次、结算）尚未实现。
 
-- 五个现有敌人被定义为不可变 `FBeachEnemyConfig`，旧的 `FBeachEnemySpec`
-  静态表已删除，运行时奖励、图鉴、速度和伤害均从 Config/Data 读取。
-- `TBeachEnemyData<FBeachEnemyConfig>` 实现完整生命周期，包含
-  `hp/maxHp/runtimeSpeed/contactDamage/bDead/bResolved`、`ApplyDamage()`、
-  `ConfigureRuntimeStats()` 和 `MarkResolved()`。
-- `ApplyDamage()` 提交血量后发布 `FBeachHealthChangedEvent`；这是后续 UI
-  订阅的第一条数据事件。`ABeachHUD` 已通过该事件更新命中反馈，不再由
-  炮台/炮弹直接写 HUD 字段。
-- `ABeachEnemy` 公共成员 `data` 持有 `TUniquePtr<TBeachEnemyData<FBeachEnemyConfig>>`。
-  `ConfigureKind()` 通过 `UBeachDataSubsystem` 的 Handler 创建并绑定 Data，
-  `BeginPlay()` 读取 `data->runtimeSpeed`，`EndPlay()` 调用 Handler 销毁。
-- 旧组件的 `Health`、`Speed`、`MaxHealth`、`ContactDamage` 字段已从
-  `ABeachEnemy` 删除；只有 Blueprint 兼容用的 `GetHealth()`/`GetMaxHealth()`
-  只读 getter。`BP_Enemy` 的 `ReceiveShot -> ReduceHealth -> Die` 接口保持可用。
-- `UBeachLogicCluster::ApplyEnemyDamage()` 是敌人伤害的逻辑层入口；
-  `ReduceHealth()` 优先通过它写入 Data。当前它只负责调用 Data 的扣血方法，
-  击杀奖励和波次推进仍在 GameMode，下一步继续迁移。
-- `UBeachDataSubsystem` 在游戏实例启动时自动创建配置和处理器。
-- `ABeachGameMode::BeginPlay()` 创建 `UBeachLogicCluster`，并在 `EndPlay`
-  关闭它。
+## 已完成与待办
 
-## 尚未迁移
+已完成：
 
-- 炮台、炮弹的伤害/命中规则仍在旧 Actor 中；`ABeachEnemy` 死亡表现与
-  `ABeachGameMode::ResolveWaveEnemy` 的奖励、扣血、波次推进还未搬到 Logic。
-- 玩家、商店、图鉴解锁、序章和存档仍走旧逻辑（奖励金额与图鉴展示已读 Config）。
-- `UBeachStatusWidget` 仍然在 Tick 中拉取旧 GameMode/Profile 状态；目前只有
-  Canvas HUD 的命中反馈改成了事件订阅。
-- `UBeachLogicCluster` 只有生命周期和敌人扣血入口，尚无波次、经济和流程子模块。
-- `BeachBuildCommandlet` 已不再写入旧敌人数值字段，图标来源也改为新 Config；
-  但 Blueprint Actor 类名、生成入口和运行时表现对象命名仍保持旧结构。
+- 不可变 Config 基类与五类敌人配置。
+- variant Cache、Data 生命周期与公共/受保护边界、稳定 GUID、Handler 适配。
+- StorageManager 的帧内收集、帧末内存提交、删除和显式落盘接口及测试。
+- 敌人 Data 迁入 Actor；HUD 命中反馈事件化；奖励与图鉴读取新 Config。
 
-下一步应迁移炮台与炮弹（使用 Config/Data/Logic 的命中结算），随后将
-`ResolveWaveEnemy` 的奖励、基地扣血、波次推进迁入 LogicCluster，最后
-把 `UBeachStatusWidget` 与菜单改成事件订阅，并迁移玩家/经济数据。
+待办：
+
+- 用 `FBeachCacheData` + `FBeachStorageManager` 替换 `USaveGame` 的直接保存
+  路径，先迁玩家档案（PlayerData/PlayerConfig）。
+- 将 `ResolveWaveEnemy` 的奖励、基地扣血、击杀计数和波次推进迁入 Logic。
+- 迁移炮台/炮弹 Config、Data 与命中流程；实现逻辑事件。
+- HUD/Widget 全事件化，减少每帧全量刷新。
+- 迁移波次/经济/序章，最后统一处理蓝图资产中的旧命名。
+
+## 验证命令与结果
+
+- 构建：`Build.bat islandEditor Win64 Development -Project=... -WaitMutex -FromMsBuild -NoHotReloadFromIDE -NoLiveCoding`。
+- 自动化：`UnrealEditor-Cmd.exe island.uproject -unattended -nullrhi -NoLoadStartupPackages -ExecCmds="Automation RunTests Beach.Framework" -testexit="Automation Test Queue Empty"`。
+- 当前框架测试 5 项：CacheData、DataLifecycle、EnemyDataEvent、
+  EnemyDataResolution、StorageManager。
+- 本轮 Cache/Storage 基础层重构后，5 项自动化测试全部通过；`-BeachDemo`
+  全战役冒烟再次跑通 `victory=1 kills=83 health=100`，五类敌人均被击杀，
+  无缺失 Data 或运行时错误。

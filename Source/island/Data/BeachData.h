@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Config/BeachConfig.h"
-#include "Data/BeachSaveData.h"
+#include "Data/BeachCacheData.h"
 
 #include <type_traits>
 
@@ -13,9 +13,12 @@ class TBeachDataHandler;
 /**
  * Base for pure C++ runtime data bound to one immutable config type.
  *
- * The five virtual functions below are the fixed data lifecycle:
- *   Initialize -> ReloadDataByConfig -> [ReloadDataByData] -> UpdateValue
- * and OnDestroy when the handler releases the instance.
+ * Public lifecycle:
+ *   Initialize -> ReloadData -> ToCacheData -> OnDestroy
+ *
+ * ReloadData is the only public entry that selects between config defaults
+ * and saved cache, then runs UpdateValue. The three selection/finalization
+ * hooks stay protected so callers cannot run them out of order.
  */
 template <class TConfig>
 class TBeachData
@@ -37,21 +40,84 @@ public:
      */
     const TConfig* config = nullptr;
 
-    virtual void Initialize() = 0;
-    virtual void ReloadDataByConfig() = 0;
-    virtual void ReloadDataByData() = 0;
-    virtual void UpdateValue() = 0;
-    virtual void OnDestroy() = 0;
-
-    uint64 GetRuntimeId() const
+    virtual void Initialize()
     {
-        return RuntimeId;
+        cacheData.clear();
+    }
+
+    /**
+     * Single public load entry for both fresh creation and save restoration.
+     * Empty cache reloads config defaults; non-empty cache restores save data.
+     */
+    void ReloadData(const FBeachCacheData& InData)
+    {
+        if (InData.isEmpty())
+        {
+            ReloadDataByConfig();
+        }
+        else
+        {
+            ReloadDataByData(InData);
+        }
+
+        UpdateValue();
+    }
+
+    virtual FBeachCacheData ToCacheData()
+    {
+        return cacheData;
+    }
+
+    virtual void OnDestroy()
+    {
+        cacheData.clear();
+    }
+
+    int32 GetId() const
+    {
+        return id;
+    }
+
+    const FGuid& GetGuid() const
+    {
+        return guid;
     }
 
 protected:
+    /**
+     * Rebuild config-derived runtime fields. Derived overrides call this first.
+     */
+    virtual void ReloadDataByConfig()
+    {
+        cacheData.clear();
+    }
+
+    /**
+     * Restore saved fields. Derived overrides call this first.
+     *
+     * The base first runs the config hook to establish defaults for fields
+     * missing from old or partial saves, then keeps the supplied cache for
+     * the derived override to read.
+     */
+    virtual void ReloadDataByData(const FBeachCacheData& InData)
+    {
+        ReloadDataByConfig();
+        cacheData = InData;
+    }
+
+    /**
+     * Rebuild only in-memory derived structures after all data is loaded
+     * (linked nodes, lookup maps, sorted views). Do not use this hook to clamp
+     * ordinary fields or as a per-frame gameplay refresh.
+     */
+    virtual void UpdateValue()
+    {
+    }
+
+    int32 id = 0;
+    FGuid guid;
+    FBeachCacheData cacheData;
     FBeachEventHub* eventHub = nullptr;
-    const FBeachSaveData* saveData = nullptr;
-    uint64 RuntimeId = 0;
 
 private:
     template <class TData>

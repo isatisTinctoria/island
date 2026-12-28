@@ -3,65 +3,107 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Config/BeachEnemyConfig.h"
+#include "Data/BeachCacheData.h"
 #include "Data/BeachDataHandler.h"
 #include "Data/BeachEnemyDataHandler.h"
 #include "Events/BeachEventHub.h"
 #include "Misc/AutomationTest.h"
+#include "Storage/BeachStorageManager.h"
 
 #include <type_traits>
 
 static_assert(std::is_const_v<decltype(FBeachEnemyConfig::MaxHealth)>, "Config values must be const");
-static_assert(std::is_pointer_v<decltype(std::declval<FBeachEnemyData&>().config)>, "Data::config must be a raw pointer");
-static_assert(std::is_same_v<decltype(FBeachEnemyData::config), const FBeachEnemyConfig*>);
+static_assert(std::is_pointer_v<decltype(std::declval<TBeachEnemyData&>().config)>, "Data::config must be a raw pointer");
+static_assert(std::is_same_v<decltype(TBeachEnemyData::config), const FBeachEnemyConfig*>);
+static_assert(std::is_same_v<TBeachEnemyData::ConfigType, FBeachEnemyConfig>);
 
 namespace
 {
-    class FBeachTestSaveData final : public FBeachSaveData
-    {
-    public:
-        float SavedHealth = 0.f;
-    };
-
     class FBeachLifecycleTestData final : public TBeachData<FBeachEnemyConfig>
     {
+        using Base = TBeachData<FBeachEnemyConfig>;
+
     public:
         static inline TArray<FString> Trace;
         static inline bool bConfigWasBoundInInitialize = false;
         static inline int32 DestroyCalls = 0;
 
         float Value = 0.f;
+        float BuiltValue = 0.f;
 
         void Initialize() override
         {
+            Base::Initialize();
             Trace.Add(TEXT("Initialize"));
             bConfigWasBoundInInitialize = config != nullptr;
         }
 
-        void ReloadDataByConfig() override
+        FBeachCacheData ToCacheData() override
         {
-            Trace.Add(TEXT("ReloadDataByConfig"));
-            Value = config->MaxHealth;
-        }
-
-        void ReloadDataByData() override
-        {
-            Trace.Add(TEXT("ReloadDataByData"));
-            if (const FBeachTestSaveData* Saved = static_cast<const FBeachTestSaveData*>(saveData))
-            {
-                Value = Saved->SavedHealth;
-            }
-        }
-
-        void UpdateValue() override
-        {
-            Trace.Add(TEXT("UpdateValue"));
-            Value *= 2.f;
+            cacheData.clear();
+            cacheData.setDouble("Value", static_cast<double>(Value));
+            return Base::ToCacheData();
         }
 
         void OnDestroy() override
         {
             Trace.Add(TEXT("OnDestroy"));
             ++DestroyCalls;
+            Base::OnDestroy();
+        }
+
+    protected:
+        void ReloadDataByConfig() override
+        {
+            Base::ReloadDataByConfig();
+            Trace.Add(TEXT("ReloadDataByConfig"));
+            Value = config->MaxHealth;
+        }
+
+        void ReloadDataByData(const FBeachCacheData& InData) override
+        {
+            Base::ReloadDataByData(InData);
+            Trace.Add(TEXT("ReloadDataByData"));
+            Value = static_cast<float>(cacheData.getDouble("Value", static_cast<double>(Value)));
+        }
+
+        void UpdateValue() override
+        {
+            Trace.Add(TEXT("UpdateValue"));
+            // Non-persistent derived view, rebuilt only after loading finishes.
+            BuiltValue = Value * 2.f;
+        }
+    };
+
+    class FBeachTestStorageBackend final : public IBeachStorageBackend
+    {
+    public:
+        TArray<FBeachStorageRecord> StoredRecords;
+        int32 LoadCalls = 0;
+        int32 SaveCalls = 0;
+        bool bFailLoad = false;
+        bool bFailSave = false;
+
+        bool Load(TArray<FBeachStorageRecord>& OutRecords) override
+        {
+            ++LoadCalls;
+            if (bFailLoad)
+            {
+                return false;
+            }
+            OutRecords = StoredRecords;
+            return true;
+        }
+
+        bool Save(const TArray<FBeachStorageRecord>& Records) override
+        {
+            ++SaveCalls;
+            if (bFailSave)
+            {
+                return false;
+            }
+            StoredRecords = Records;
+            return true;
         }
     };
 
@@ -75,6 +117,91 @@ namespace
         }
         return Result;
     }
+
+    FBeachStorageRecord MakeStorageRecord(const FGuid& Guid, int32 Value)
+    {
+        FBeachStorageRecord Record;
+        Record.Guid = Guid;
+        Record.Domain = FName(TEXT("Test"));
+        Record.ConfigId = FName(TEXT("Test.Record"));
+        Record.CacheData.setInt("value", Value);
+        return Record;
+    }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachCacheDataTest,
+    "Beach.Framework.CacheData",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachCacheDataTest::RunTest(const FString& Parameters)
+{
+    FBeachCacheData Cache;
+    TestTrue(TEXT("New cache is empty"), Cache.isEmpty());
+
+    Cache.setBool("bool", true);
+    Cache.setChar("char", 'Q');
+    Cache.setInt("int", 17);
+    Cache.setLongLong("long", INT64_C(9876543210));
+    Cache.setFloat("float", 1.5f);
+    Cache.setDouble("double", 2.25);
+    Cache.setString("string", "island");
+    Cache.setVector<std::int32_t>("ints", {3, 5, 8});
+    Cache.setVector<std::string>("strings", {"alpha", "beta"});
+
+    TestTrue(TEXT("Bool round-trip"), Cache.getBool("bool"));
+    TestEqual(TEXT("Char round-trip"), Cache.getChar("char"), 'Q');
+    TestEqual(TEXT("Int round-trip"), Cache.getInt("int"), 17);
+    TestEqual(TEXT("Long long round-trip"), Cache.getLongLong("long"), INT64_C(9876543210));
+    TestTrue(TEXT("Float round-trip"), FMath::IsNearlyEqual(Cache.getFloat("float"), 1.5f));
+    TestTrue(TEXT("Double round-trip"), FMath::IsNearlyEqual(Cache.getDouble("double"), 2.25));
+    TestEqual(TEXT("String round-trip"), FString(Cache.getString("string").c_str()), FString(TEXT("island")));
+    TestEqual(TEXT("Cache size"), Cache.size(), 9);
+
+    const std::optional<std::vector<std::int32_t>> Ints = Cache.getVector<std::int32_t>("ints");
+    TestTrue(TEXT("Int vector exists"), Ints.has_value());
+    TestEqual(TEXT("Int vector length"), static_cast<int32>(Ints->size()), 3);
+    TestEqual(TEXT("Int vector content"), (*Ints)[2], 8);
+    TestFalse(TEXT("Wrong typed vector getter fails"), Cache.getVector<std::string>("ints").has_value());
+
+    TestEqual(TEXT("Missing int uses default"), Cache.getInt("missing", 42), 42);
+    std::int32_t OutInt = 0;
+    TestFalse(TEXT("tryGet reports missing key"), Cache.tryGetInt("missing", OutInt));
+    TestFalse(TEXT("tryGet reports wrong type without throwing"), Cache.tryGetInt("bool", OutInt));
+
+    FBeachCacheArray Mixed;
+    Mixed.emplace_back(std::int32_t(7));
+    Mixed.emplace_back(std::string("mixed"));
+    Cache.setArray("mixed", Mixed);
+
+    FBeachCacheMap NestedMap;
+    FBeachCacheArray NestedValues;
+    NestedValues.emplace_back(1.25);
+    NestedValues.emplace_back(9);
+    NestedMap.emplace("values", FBeachCacheValue(NestedValues));
+    NestedMap.emplace("enabled", FBeachCacheValue(true));
+    Cache.setMap("nested", NestedMap);
+
+    const std::optional<FBeachCacheMap> ReadMap = Cache.getMap("nested");
+    TestTrue(TEXT("Nested map exists"), ReadMap.has_value());
+    TestTrue(TEXT("Nested bool survives"), std::get<bool>(ReadMap->at("enabled").Value));
+    const auto& ReadValues = std::get<FBeachCacheArray>(ReadMap->at("values").Value);
+    TestEqual(TEXT("Nested vector length"), static_cast<int32>(ReadValues.size()), 2);
+    TestTrue(TEXT("Nested double survives"), FMath::IsNearlyEqual(std::get<double>(ReadValues[0].Value), 1.25));
+    TestEqual(TEXT("Nested int survives"), std::get<std::int32_t>(ReadValues[1].Value), 9);
+
+    FBeachCacheData Copy = Cache;
+    Copy.setInt("int", 99);
+    TestEqual(TEXT("Copy owns independent value"), Cache.getInt("int"), 17);
+    TestEqual(TEXT("Copy changed"), Copy.getInt("int"), 99);
+
+    TestTrue(TEXT("Remove existing key"), Copy.remove("int"));
+    TestFalse(TEXT("Removed key is gone"), Copy.contains("int"));
+    TestFalse(TEXT("Removing absent key fails"), Copy.remove("int"));
+
+    Copy.clear();
+    TestTrue(TEXT("Clear empties cache"), Copy.isEmpty());
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -102,23 +229,51 @@ bool FBeachDataLifecycleTest::RunTest(const FString& Parameters)
     TUniquePtr<FBeachLifecycleTestData> Data = Handler.CreateData(FName(TEXT("Enemy.Soldier")));
     TestTrue(TEXT("Valid config creates data"), Data.IsValid());
     TestTrue(TEXT("Config is bound before Initialize"), FBeachLifecycleTestData::bConfigWasBoundInInitialize);
-    TestEqual(TEXT("Initialize uses the typed config"), Data->config, ConfigPointers[0]);
-    TestEqual(TEXT("First runtime id"), Data->GetRuntimeId(), static_cast<uint64>(1));
-    TestEqual(TEXT("No-save initialization order"), FString::Join(FBeachLifecycleTestData::Trace, TEXT(",")), FString(TEXT("Initialize,ReloadDataByConfig,UpdateValue")));
-    TestTrue(TEXT("Config values loaded before UpdateValue"), FMath::IsNearlyEqual(Data->Value, Data->config->MaxHealth * 2.f));
+    TestTrue(TEXT("Initialize uses the typed config"), Data->config == ConfigPointers[0]);
+    TestEqual(TEXT("First runtime id"), Data->GetId(), 1);
+    TestTrue(TEXT("New data receives a stable GUID"), Data->GetGuid().IsValid());
+    TestEqual(TEXT("Empty-cache load order"), FString::Join(FBeachLifecycleTestData::Trace, TEXT(",")), FString(TEXT("Initialize,ReloadDataByConfig,UpdateValue")));
+    TestTrue(TEXT("Config values loaded before UpdateValue"), FMath::IsNearlyEqual(Data->Value, Data->config->MaxHealth));
+    TestTrue(TEXT("Derived structure rebuilt after load"), FMath::IsNearlyEqual(Data->BuiltValue, Data->Value * 2.f));
+
+    const FBeachCacheData SavedCache = Data->ToCacheData();
+    TestTrue(TEXT("Exported cache has Value"), SavedCache.contains("Value"));
+    TestTrue(TEXT("Exported cache value"), FMath::IsNearlyEqual(SavedCache.getDouble("Value"), 68.0));
 
     FBeachLifecycleTestData::Trace.Reset();
-    const FBeachTestSaveData SaveData{};
-    TestTrue(TEXT("Reload with saved data succeeds"), Handler.ReloadData(Data, &SaveData));
-    TestEqual(TEXT("Reload order skips Initialize and includes save overlay"), FString::Join(FBeachLifecycleTestData::Trace, TEXT(",")), FString(TEXT("ReloadDataByConfig,ReloadDataByData,UpdateValue")));
+    const FGuid RestoredGuid = FGuid::NewGuid();
+    FBeachCacheData SavedWithValue = SavedCache;
+    SavedWithValue.setDouble("Value", 12.5);
+    TUniquePtr<FBeachLifecycleTestData> Restored = Handler.CreateData(FName(TEXT("Enemy.Runner")), RestoredGuid, &SavedWithValue);
+    TestTrue(TEXT("Saved data is restored"), Restored.IsValid());
+    TestTrue(TEXT("Restored guid is preserved"), Restored->GetGuid() == RestoredGuid);
+    TestEqual(TEXT("Restored runtime id is new"), Restored->GetId(), 2);
+    TestEqual(TEXT("Saved-cache load order"), FString::Join(FBeachLifecycleTestData::Trace, TEXT(",")), FString(TEXT("Initialize,ReloadDataByConfig,ReloadDataByData,UpdateValue")));
+    TestTrue(TEXT("Saved value overrides config default"), FMath::IsNearlyEqual(Restored->Value, 12.5f));
+    TestTrue(TEXT("Derived structure uses restored value"), FMath::IsNearlyEqual(Restored->BuiltValue, 25.f));
+
+    TestNull(TEXT("Duplicate active GUID is rejected"), Handler.CreateData(FName(TEXT("Enemy.Soldier")), RestoredGuid, &SavedWithValue).Get());
 
     FBeachLifecycleTestData::Trace.Reset();
-    TestTrue(TEXT("Destroy succeeds"), (Handler.DestroyData(Data), !Data.IsValid()));
+    TestTrue(TEXT("Handler reload via public entry succeeds"), Handler.ReloadData(Restored, SavedCache));
+    TestEqual(TEXT("Handler reload does not call Initialize"), FString::Join(FBeachLifecycleTestData::Trace, TEXT(",")), FString(TEXT("ReloadDataByConfig,ReloadDataByData,UpdateValue")));
+    TestTrue(TEXT("Reload restores exported value"), FMath::IsNearlyEqual(Restored->Value, 68.f));
+
+    FBeachLifecycleTestData::Trace.Reset();
+    Handler.DestroyData(Restored);
+    TestFalse(TEXT("Destroy releases restored data"), Restored.IsValid());
     TestEqual(TEXT("Destroy calls OnDestroy exactly once"), FBeachLifecycleTestData::DestroyCalls, 1);
     TestEqual(TEXT("Destroy trace"), FString::Join(FBeachLifecycleTestData::Trace, TEXT(",")), FString(TEXT("OnDestroy")));
-    Handler.DestroyData(Data);
+    TestEqual(TEXT("Destroyed GUID is released"), Handler.NumActiveData(), 1);
+    Handler.DestroyData(Restored);
     TestEqual(TEXT("Second destroy is a no-op"), FBeachLifecycleTestData::DestroyCalls, 1);
 
+    TUniquePtr<FBeachLifecycleTestData> ReusedGuid = Handler.CreateData(FName(TEXT("Enemy.Ant")), RestoredGuid);
+    TestTrue(TEXT("Released GUID can be restored again"), ReusedGuid.IsValid());
+    TestEqual(TEXT("Three total ids were assigned"), ReusedGuid->GetId(), 3);
+
+    Handler.DestroyData(ReusedGuid);
+    Handler.DestroyData(Data);
     Handler.Deinitialize();
     TestFalse(TEXT("Handler stops accepting data after deinitialize"), Handler.IsInitialized());
     return true;
@@ -138,10 +293,10 @@ bool FBeachEnemyDataEventTest::RunTest(const FString& Parameters)
     TBeachEnemyDataHandler Handler;
     TestTrue(TEXT("Enemy handler initializes"), Handler.Initialize(ConfigPointers, &Hub));
 
-    TUniquePtr<FBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Soldier")));
+    TUniquePtr<TBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Soldier")));
     TestTrue(TEXT("Enemy data is created"), Enemy.IsValid());
-    TestTrue(TEXT("Base health comes from Config"), FMath::IsNearlyEqual(Enemy->hp, 68.f));
-    TestTrue(TEXT("Base speed comes from Config"), FMath::IsNearlyEqual(Enemy->runtimeSpeed, 215.f));
+    TestTrue(TEXT("Base health comes from Config"), FMath::IsNearlyEqual(Enemy->GetHp(), 68.f));
+    TestTrue(TEXT("Base speed comes from Config"), FMath::IsNearlyEqual(Enemy->GetRuntimeSpeed(), 215.f));
 
     int32 EventCount = 0;
     FBeachHealthChangedEvent LastEvent;
@@ -154,7 +309,8 @@ bool FBeachEnemyDataEventTest::RunTest(const FString& Parameters)
 
     TestFalse(TEXT("Non-lethal damage leaves enemy alive"), Enemy->ApplyDamage(18.f));
     TestEqual(TEXT("One health event after damage"), EventCount, 1);
-    TestEqual(TEXT("Event runtime id is preserved"), LastEvent.RuntimeId, Enemy->GetRuntimeId());
+    TestEqual(TEXT("Event data id is preserved"), LastEvent.DataId, Enemy->GetId());
+    TestTrue(TEXT("Event data guid is preserved"), LastEvent.DataGuid == Enemy->GetGuid());
     TestTrue(TEXT("Event old health is correct"), FMath::IsNearlyEqual(LastEvent.OldHealth, 68.f));
     TestTrue(TEXT("Event new health is correct"), FMath::IsNearlyEqual(LastEvent.NewHealth, 50.f));
     TestFalse(TEXT("Damage event is not a death"), LastEvent.bDead);
@@ -162,7 +318,8 @@ bool FBeachEnemyDataEventTest::RunTest(const FString& Parameters)
     Hub.OnHealthChanged.Remove(Handle);
     TestTrue(TEXT("Lethal damage reports death"), Enemy->ApplyDamage(50.f));
     TestEqual(TEXT("Unsubscribed listener receives nothing"), EventCount, 1);
-    TestTrue(TEXT("Health never drops below zero"), FMath::IsNearlyZero(Enemy->hp));
+    TestTrue(TEXT("Health never drops below zero"), FMath::IsNearlyZero(Enemy->GetHp()));
+    TestTrue(TEXT("Regular enemy cache export is empty"), Enemy->ToCacheData().isEmpty());
 
     Handler.DestroyData(Enemy);
     TestFalse(TEXT("Enemy data is released"), Enemy.IsValid());
@@ -181,28 +338,117 @@ bool FBeachEnemyDataResolutionTest::RunTest(const FString& Parameters)
     TBeachEnemyDataHandler Handler;
     TestTrue(TEXT("Enemy handler initializes"), Handler.Initialize(ConfigPointers));
 
-    TUniquePtr<FBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Dragonfly")));
+    TUniquePtr<TBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Dragonfly")));
     TestTrue(TEXT("Dragonfly data is created"), Enemy.IsValid());
 
     Enemy->ConfigureRuntimeStats(135.f, 385.f, 19.f);
-    TestTrue(TEXT("Scaled max health is applied"), FMath::IsNearlyEqual(Enemy->maxHp, 135.f));
-    TestTrue(TEXT("Scaled health starts full"), FMath::IsNearlyEqual(Enemy->hp, 135.f));
-    TestTrue(TEXT("Scaled speed is applied"), FMath::IsNearlyEqual(Enemy->runtimeSpeed, 385.f));
-    TestTrue(TEXT("Scaled damage is applied"), FMath::IsNearlyEqual(Enemy->contactDamage, 19.f));
+    TestTrue(TEXT("Scaled max health is applied"), FMath::IsNearlyEqual(Enemy->GetMaxHp(), 135.f));
+    TestTrue(TEXT("Scaled health starts full"), FMath::IsNearlyEqual(Enemy->GetHp(), 135.f));
+    TestTrue(TEXT("Scaled speed is applied"), FMath::IsNearlyEqual(Enemy->GetRuntimeSpeed(), 385.f));
+    TestTrue(TEXT("Scaled damage is applied"), FMath::IsNearlyEqual(Enemy->GetContactDamage(), 19.f));
 
     Enemy->MarkResolved(false);
-    TestTrue(TEXT("Arrival resolution is recorded"), Enemy->bResolved);
-    TestFalse(TEXT("An arrived enemy was not killed"), Enemy->bDead);
+    TestTrue(TEXT("Arrival resolution is recorded"), Enemy->IsResolved());
+    TestFalse(TEXT("An arrived enemy was not killed"), Enemy->IsDead());
     TestFalse(TEXT("Resolved data ignores further damage"), Enemy->ApplyDamage(50.f));
-    TestTrue(TEXT("Ignored damage leaves health unchanged"), FMath::IsNearlyEqual(Enemy->hp, 135.f));
+    TestTrue(TEXT("Ignored damage leaves health unchanged"), FMath::IsNearlyEqual(Enemy->GetHp(), 135.f));
 
     Enemy->ConfigureRuntimeStats(115.f, 340.f, 17.f);
-    TestFalse(TEXT("New encounter snapshot resets resolved state"), Enemy->bResolved);
+    TestFalse(TEXT("New encounter snapshot resets resolved state"), Enemy->IsResolved());
     Enemy->MarkResolved(true);
-    TestTrue(TEXT("Kill resolution forces zero health"), FMath::IsNearlyZero(Enemy->hp));
-    TestTrue(TEXT("Kill resolution marks dead"), Enemy->bDead);
+    TestTrue(TEXT("Kill resolution forces zero health"), FMath::IsNearlyZero(Enemy->GetHp()));
+    TestTrue(TEXT("Kill resolution marks dead"), Enemy->IsDead());
 
     Handler.DestroyData(Enemy);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachStorageManagerTest,
+    "Beach.Framework.StorageManager",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachStorageManagerTest::RunTest(const FString& Parameters)
+{
+    FBeachTestStorageBackend Backend;
+    FBeachStorageManager Manager;
+    TestTrue(TEXT("Storage manager initializes"), Manager.Initialize(&Backend));
+    TestEqual(TEXT("Load is attempted once"), Backend.LoadCalls, 1);
+
+    const FGuid GuidA = FGuid::NewGuid();
+    const FGuid GuidB = FGuid::NewGuid();
+    TestTrue(TEXT("Queue first A"), Manager.QueueSave(MakeStorageRecord(GuidA, 10)));
+    TestTrue(TEXT("Queue second A"), Manager.QueueSave(MakeStorageRecord(GuidA, 20)));
+    TestTrue(TEXT("Queue B"), Manager.QueueSave(MakeStorageRecord(GuidB, 30)));
+    TestTrue(TEXT("Delete B later in same frame"), Manager.QueueDelete(GuidB));
+    TestEqual(TEXT("Pending is deduplicated by GUID"), Manager.NumPendingChanges(), 2);
+    TestNull(TEXT("Shadow is unchanged before EndFrame"), Manager.FindSaved(GuidA));
+    TestEqual(TEXT("No disk write before EndFrame"), Backend.SaveCalls, 0);
+
+    Manager.EndFrame();
+    TestEqual(TEXT("Pending is consumed by EndFrame"), Manager.NumPendingChanges(), 0);
+    TestEqual(TEXT("One frame commit occurred"), Manager.GetCommitCount(), 1);
+    TestEqual(TEXT("Memory commit does not write disk"), Backend.SaveCalls, 0);
+    TestTrue(TEXT("Dirty for disk after memory commit"), Manager.IsDirtyForDisk());
+    const FBeachStorageRecord* SavedA = Manager.FindSaved(GuidA);
+    TestTrue(TEXT("A is committed in memory"), SavedA != nullptr);
+    TestEqual(TEXT("Last queued snapshot wins"), SavedA != nullptr ? SavedA->CacheData.getInt("value") : -1, 20);
+    TestNull(TEXT("Deleted pending B never enters shadow"), Manager.FindSaved(GuidB));
+
+    TestTrue(TEXT("Flush succeeds"), Manager.FlushToDisk());
+    TestEqual(TEXT("Disk write occurs once"), Backend.SaveCalls, 1);
+    TestFalse(TEXT("Successful flush clears dirty"), Manager.IsDirtyForDisk());
+    TestEqual(TEXT("Backend contains committed A only"), Backend.StoredRecords.Num(), 1);
+    TestTrue(TEXT("Flush without changes skips backend"), Manager.FlushToDisk());
+    TestEqual(TEXT("Second flush does not write"), Backend.SaveCalls, 1);
+
+    TestTrue(TEXT("Delete existing A"), Manager.QueueDelete(GuidA));
+    Manager.EndFrame();
+    TestNull(TEXT("Delete removes A from memory"), Manager.FindSaved(GuidA));
+    TestTrue(TEXT("Dirty after delete"), Manager.IsDirtyForDisk());
+    TestTrue(TEXT("Delete flush succeeds"), Manager.FlushToDisk());
+    TestEqual(TEXT("Backend record removed"), Backend.StoredRecords.Num(), 0);
+    TestEqual(TEXT("Second disk write occurred"), Backend.SaveCalls, 2);
+
+    const FGuid GuidC = FGuid::NewGuid();
+    TestTrue(TEXT("Queue C"), Manager.QueueSave(MakeStorageRecord(GuidC, 40)));
+    Manager.EndFrame();
+    Backend.bFailSave = true;
+    TestFalse(TEXT("Failed disk flush returns false"), Manager.FlushToDisk());
+    TestTrue(TEXT("Failed flush remains dirty"), Manager.IsDirtyForDisk());
+    TestTrue(TEXT("Memory shadow survives failed disk write"), Manager.FindSaved(GuidC) != nullptr);
+    Backend.bFailSave = false;
+    TestTrue(TEXT("Retry succeeds"), Manager.FlushToDisk());
+    TestFalse(TEXT("Successful retry clears dirty"), Manager.IsDirtyForDisk());
+    TestEqual(TEXT("Backend has C after retry"), Backend.StoredRecords.Num(), 1);
+
+    FBeachStorageManager LoadedManager;
+    TestTrue(TEXT("Manager can load backend records"), LoadedManager.Initialize(&Backend));
+    TestTrue(TEXT("Loaded record is found"), LoadedManager.FindSaved(GuidC) != nullptr);
+    FBeachCacheData LoadedCache;
+    TestTrue(TEXT("Loaded cache can be read"), LoadedManager.TryGetCache(GuidC, LoadedCache));
+    TestEqual(TEXT("Loaded cache value"), LoadedCache.getInt("value"), 40);
+    TestFalse(TEXT("Loaded manager starts clean"), LoadedManager.IsDirtyForDisk());
+
+    Backend.bFailLoad = true;
+    FBeachStorageManager FailedLoadManager;
+    TestFalse(TEXT("Failed backend load fails initialization"), FailedLoadManager.Initialize(&Backend));
+    TestFalse(TEXT("Failed manager is not usable"), FailedLoadManager.IsInitialized());
+
+    TArray<TUniquePtr<FBeachEnemyConfig>> ConfigObjects = FBeachEnemyConfig::CreateDefaultConfigs();
+    TArray<const FBeachEnemyConfig*> ConfigPointers = MakeConfigPointers(ConfigObjects);
+    TBeachEnemyDataHandler DataHandler;
+    TestTrue(TEXT("Data handler initializes"), DataHandler.Initialize(ConfigPointers));
+    TUniquePtr<TBeachEnemyData> Enemy = DataHandler.CreateData(FName(TEXT("Enemy.Soldier")));
+    TestTrue(TEXT("Data queues through template wrapper"), Manager.QueueData(FName(TEXT("Enemy")), *Enemy));
+    Manager.EndFrame();
+    const FBeachStorageRecord* EnemyRecord = Manager.FindSaved(Enemy->GetGuid());
+    TestTrue(TEXT("Queued data is found by its stable GUID"), EnemyRecord != nullptr);
+    TestTrue(TEXT("Queued config id is recorded"), EnemyRecord != nullptr && EnemyRecord->ConfigId == FName(TEXT("Enemy.Soldier")));
+    DataHandler.DestroyData(Enemy);
+
+    Manager.Shutdown();
+    TestFalse(TEXT("Manager can be shut down"), Manager.IsInitialized());
     return true;
 }
 

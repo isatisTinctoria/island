@@ -105,7 +105,7 @@ public:
     ABeachEnemy();
     // Runtime state owned by this presentation object. Config values are read
     // through data->config; no parallel Health/Speed fields exist on the Actor.
-    TUniquePtr<TBeachEnemyData<FBeachEnemyConfig>> data;
+    TUniquePtr<TBeachEnemyData> data;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UTextRenderComponent> HostileMarker;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) EBeachEnemyKind Kind = EBeachEnemyKind::Soldier;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> MountBody;
@@ -114,9 +114,9 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UPoseableMeshComponent> MountedRider;
     UFUNCTION(BlueprintCallable) void ConfigureKind(EBeachEnemyKind NewKind);
     void ConfigureAirDifficulty(float InHealth,float InSpeed,float InDamage);
-    bool IsResolved() const { return data.IsValid() && data->bResolved; }
-    UFUNCTION(BlueprintPure) float GetHealth() const { return data.IsValid() ? data->hp : 0.f; }
-    UFUNCTION(BlueprintPure) float GetMaxHealth() const { return data.IsValid() ? data->maxHp : 0.f; }
+    bool IsResolved() const { return data.IsValid() && data->IsResolved(); }
+    UFUNCTION(BlueprintPure) float GetHealth() const { return data.IsValid() ? data->GetHp() : 0.f; }
+    UFUNCTION(BlueprintPure) float GetMaxHealth() const { return data.IsValid() ? data->GetMaxHp() : 0.f; }
     UFUNCTION(BlueprintPure) bool IsAirborne() const { return Kind==EBeachEnemyKind::Dragonfly; }
     FVector GetAimLocation() const;
     FVector GetAirHitAimLocation(FName Zone) const;
@@ -312,8 +312,6 @@ private:
     float HitTargetHealth = 0.f;
     bool bLastHitKilled = false;
 };
-
-
 
 
 

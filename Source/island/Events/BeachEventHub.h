@@ -4,7 +4,8 @@
 
 struct FBeachHealthChangedEvent
 {
-    uint64 RuntimeId = 0;
+    int32 DataId = 0;
+    FGuid DataGuid;
     FName ConfigId;
     float OldHealth = 0.f;
     float NewHealth = 0.f;

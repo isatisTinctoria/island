@@ -3,4 +3,4 @@
 #include "Data/BeachDataHandler.h"
 #include "Data/BeachEnemyData.h"
 
-using TBeachEnemyDataHandler = TBeachDataHandler<FBeachEnemyData>;
+using TBeachEnemyDataHandler = TBeachDataHandler<TBeachEnemyData>;

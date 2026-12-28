@@ -1149,7 +1149,7 @@ void UBeachRadarWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
     Contacts.Reset();
     for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
     {
-        if (!It->data.IsValid() || It->data->hp<=0) continue;
+        if (!It->data.IsValid() || It->data->GetHp()<=0) continue;
         const FVector Offset=It->GetActorLocation()-ContactOrigin;
         const FVector2D P(FVector::DotProduct(Offset,Right)/Range,-FVector::DotProduct(Offset,Forward)/Range);
         if (P.SizeSquared()<.96f) Contacts.Add(P);
@@ -1202,7 +1202,6 @@ int32 UBeachRadarWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo
     FSlateDrawElement::MakeLines(DrawElements,Layer+7,Geometry.ToPaintGeometry(),TArray<FVector2D>{Center+Aim*6,Center+Aim*16},ESlateDrawEffect::None,FLinearColor(.4f,1,.6f,1),true,2);
     return Layer+7;
 }
-
 
 
 
