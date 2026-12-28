@@ -72,9 +72,11 @@ Source/island/Tests/
 - `FBeachCampaignConfig` 提供基地最大生命、开战延迟、波间等待、空战后的
   生命修复。`Stages` 显式定义 3 个阶段的 10 个波次与 83 个敌人的完整配方：
   `FBeachStageConfig` 区分地面/空战波次，`FBeachWaveConfig` 持有按顺序执行的
-  `FBeachSpawnGroupConfig`（只能引用 `FBeachEnemyConfig`）、生成间隔、距离、
-  高度、分路、生命/速度/伤害倍率。`FBeachSpawnRulesConfig` 保存分路表、地面
-  探测范围、高度/坡度约束、生成胶囊尺寸、地面回收阈值等放置与回收规则。
+  `FBeachSpawnGroupConfig`（只能引用 `FBeachEnemyConfig`）、生成间隔和
+  生命/速度/伤害倍率。表现层的 `FBeachSpawnPresentationConfig` 保存分路表、
+  生成距离、高度、地面探测范围、坡度约束、生成胶囊尺寸、地面回收阈值。
+  当前 `FBeachWaveConfig` 仍暂存每波的距离/高度/分路缩放字段，Logic 已不再
+  读取它们，后续可继续移入表现层按阶段/波次索引的布局配置。
 - `FBeachSupplyConfig` 提供蛛网持续时间/射速倍率、狂暴持续时间/射速与伤害
   倍率、米酒治疗量、提示消息持续时间，以及喷火/飞鸟伤害、目标半径、施法
   距离与喷火地面探测范围。商店价格与玩家物资数量仍由旧
@@ -272,8 +274,9 @@ MakeShared<TData>()
 
 - 玩家存档与资源模块保持旧实现；Logic 仍直接调用旧 `UBeachTravelSession`
   的 Consume/RecordKill/AwardNoodles，需要决定用接口端口还是领域事件适配后再迁移。
-- `FBeachCampaignConfig::SpawnRules` 的放置/碰撞参数仍暂存在 CampaignConfig；
-  Logic 已不再读取它，但应继续移到表现层配置。GameMode 仍通过 CampaignConfig 读取。
+- 全局放置/碰撞/回收规则已移到 `FBeachSpawnPresentationConfig`（GameMode 持有）。
+  `FBeachWaveConfig` 的每波距离/高度/分路缩放仍暂存在 CampaignConfig 中供
+  GameMode 读取，Logic 已不再读取；后续继续移出。
 - IntroWidget/RadarWidget 尚未全面采用 Initialize/Reload/OnDestroy 与事件；
   StatusWidget、敌人血量绑定已完成，UI 部分时间显示和少量镜像仍待清理。
 - HUD/Widget 完整事件化与视觉重构另行讨论。

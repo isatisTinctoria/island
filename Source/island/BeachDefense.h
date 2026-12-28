@@ -13,6 +13,7 @@
 #include "Data/BeachEnemyData.h"
 #include "Data/BeachProjectileData.h"
 #include "Data/BeachTurretData.h"
+#include "Presentation/BeachSpawnPresentationConfig.h"
 #include "BeachDefense.generated.h"
 
 class UCameraComponent;
@@ -202,6 +203,7 @@ public:
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) TSubclassOf<ABeachEnemy> EnemyClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) TMap<EBeachEnemyKind,TSubclassOf<ABeachEnemy>> EnemyVariants;
+    FBeachSpawnPresentationConfig SpawnPresentationConfig = FBeachSpawnPresentationConfig::CreateDefault();
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<UBeachPauseWidget> PauseWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class UBeachStatusWidget> StatusWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class ABeachIntroDirector> IntroDirectorClass;

@@ -643,9 +643,7 @@ void ABeachEnemy::CheckGroundProgress()
     auto* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
     auto* GM=Mode(this);
     if (!Pawn || !GM) return;
-    const TBeachCampaignData* Campaign=GM->GetCampaignData();
-    if (!Campaign || !Campaign->config) return;
-    const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
+    const FBeachSpawnPresentationConfig& Rules=GM->SpawnPresentationConfig;
     NextProgressCheck=Now+Rules.GroundProgressCheckInterval;
     const FVector Position=GetActorLocation();
     const double Distance=FVector::Dist2D(Position,Pawn->GetActorLocation());
@@ -1269,8 +1267,7 @@ void ABeachGameMode::UpdateWaves()
 void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyKind Kind)
 {
     if (!LogicCluster || !LogicCluster->IsInitialized()) return;
-    const TBeachCampaignData* EarlyCampaign=LogicCluster->GetCampaignData();
-    const float RetryDelay=(EarlyCampaign && EarlyCampaign->config)?EarlyCampaign->config->SpawnRules.SpawnRetryDelay:0.4f;
+    const float RetryDelay=SpawnPresentationConfig.SpawnRetryDelay;
     if (!IsCombatActive()) { LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay); return; }
     APawn* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
     const TBeachCampaignData* Campaign=LogicCluster->GetCampaignData();
@@ -1280,7 +1277,7 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
         LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay);
         return;
     }
-    const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
+    const FBeachSpawnPresentationConfig& Rules=SpawnPresentationConfig;
     const bool bAirCombat=Campaign->IsAirCombat();
     const bool Mounted=Kind==EBeachEnemyKind::Ant || Kind==EBeachEnemyKind::Spider || Kind==EBeachEnemyKind::Dragonfly;
     const float HalfHeight=Mounted?Rules.MountedSpawnHalfHeight:Rules.InfantrySpawnHalfHeight;
@@ -1432,7 +1429,7 @@ bool ABeachGameMode::FindGroundSpawn(const APawn* Pawn,float ForwardDistance,flo
     const FVector Origin=Pawn->GetActorLocation();
     const FVector Forward=Pawn->GetActorForwardVector();
     const FVector Right=Pawn->GetActorRightVector();
-    const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
+    const FBeachSpawnPresentationConfig& Rules=SpawnPresentationConfig;
     FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(SafeGroundSpawn),true,Pawn);
     FCollisionQueryParams ClearanceQuery(SCENE_QUERY_STAT(SafeGroundClearance),false,Pawn);
     if (Ignore) { GroundQuery.AddIgnoredActor(Ignore); ClearanceQuery.AddIgnoredActor(Ignore); }
@@ -1487,7 +1484,7 @@ bool ABeachGameMode::RecoverGroundEnemy(ABeachEnemy* Enemy,int32 Attempt)
     const TBeachCampaignData* Campaign=LogicCluster->GetCampaignData();
     APawn* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
     if (!Campaign || !Campaign->config || !Pawn) return false;
-    const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
+    const FBeachSpawnPresentationConfig& Rules=SpawnPresentationConfig;
     const FVector Before=Enemy->GetActorLocation();
     const float DesiredDistance=FMath::Max(Rules.RecoverMinDistance,Rules.RecoverBaseDistance-Rules.RecoverDistanceStep*Attempt);
     const float Lane=FMath::Clamp(FVector::DotProduct(Before-Pawn->GetActorLocation(),Pawn->GetActorRightVector()),-Rules.RecoverLateralClamp,Rules.RecoverLateralClamp);

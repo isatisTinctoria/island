@@ -16,6 +16,7 @@
 #include "Data/BeachSupplyDataHandler.h"
 #include "Data/BeachTurretDataHandler.h"
 #include "Misc/AutomationTest.h"
+#include "Presentation/BeachSpawnPresentationConfig.h"
 #include "Storage/BeachStorageManager.h"
 
 #include <type_traits>
@@ -584,8 +585,9 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Spider web tuning lives on enemy config"), Spider && FMath::IsNearlyEqual(Spider->WebInterval, 3.5f) && FMath::IsNearlyEqual(Spider->WebRange, 2100.f));
     TestTrue(TEXT("Ground wave interval comes from wave config"), FMath::IsNearlyEqual(StageOne->GroundWaves[0].SpawnInterval, 1.52f));
     TestTrue(TEXT("Air wave interval comes from wave config"), FMath::IsNearlyEqual(StageOne->AirWaves[0].SpawnInterval, 2.15f));
-    TestEqual(TEXT("Spawn lane table is config-owned"), ConfigObject->SpawnRules.LaneOffsets.Num(), 5);
-    TestTrue(TEXT("Recovery tuning is config-owned"), FMath::IsNearlyEqual(ConfigObject->SpawnRules.RecoverMinDistance, 650.f));
+    const FBeachSpawnPresentationConfig SpawnConfig = FBeachSpawnPresentationConfig::CreateDefault();
+    TestEqual(TEXT("Spawn lane table is presentation-config-owned"), SpawnConfig.LaneOffsets.Num(), 5);
+    TestTrue(TEXT("Recovery tuning is presentation-config-owned"), FMath::IsNearlyEqual(SpawnConfig.RecoverMinDistance, 650.f));
 
     TBeachCampaignDataHandler Handler;
     const TArray<const FBeachCampaignConfig*> Configs{ConfigObject.Get()};
