@@ -7,11 +7,6 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     Super::Initialize(Collection);
 
     bReady = false;
-    if (EventHub.IsValid())
-    {
-        EventHub->Reset();
-    }
-    EventHub.Reset();
     Configs.Reset();
     EnemyConfigs.Reset();
     ProjectileConfig = nullptr;
@@ -19,7 +14,6 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     CampaignConfig = nullptr;
     SupplyConfig = nullptr;
 
-    EventHub = MakeUnique<FBeachEventHub>();
 
     TArray<TUniquePtr<FBeachEnemyConfig>> EnemyConfigObjects = FBeachEnemyConfig::CreateDefaultConfigs();
     TArray<const FBeachEnemyConfig*> EnemyConfigPointers;
@@ -42,7 +36,6 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     if (!CampaignConfigObject.IsValid())
     {
         UE_LOG(LogBeachDataSubsystem, Error, TEXT("Failed to build campaign config."));
-        EventHub.Reset();
         Configs.Reset();
         EnemyConfigs.Reset();
         ProjectileConfig = nullptr;
@@ -73,11 +66,6 @@ void UBeachDataSubsystem::Deinitialize()
 {
     bReady = false;
 
-    if (EventHub.IsValid())
-    {
-        EventHub->Reset();
-    }
-    EventHub.Reset();
     Configs.Reset();
     EnemyConfigs.Reset();
     ProjectileConfig = nullptr;

@@ -4,6 +4,8 @@
 #include "Config/BeachProjectileConfig.h"
 #include "Data/BeachData.h"
 
+DECLARE_MULTICAST_DELEGATE(FBeachProjectileChangedEvent);
+
 /**
  * Per-shot runtime state. Damage may be modified by temporary multipliers;
  * resolved marks collision ownership so a hit is handled at most once.
@@ -26,11 +28,13 @@ public:
     void ScaleDamage(float Scale)
     {
         damage = FMath::Max(0.f, damage * FMath::Max(0.f, Scale));
+        NotifyChanged();
     }
 
     void MarkResolved()
     {
         bResolved = true;
+        NotifyChanged();
     }
 
     void Initialize() override
@@ -70,6 +74,14 @@ protected:
     }
 
 private:
+    void NotifyChanged() const
+    {
+        OnChangedEvent.Broadcast();
+    }
+
     float damage = 0.f;
     bool bResolved = false;
+
+public:
+    mutable FBeachProjectileChangedEvent OnChangedEvent;
 };

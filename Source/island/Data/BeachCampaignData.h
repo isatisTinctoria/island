@@ -4,6 +4,8 @@
 #include "Config/BeachCampaignConfig.h"
 #include "Data/BeachData.h"
 
+DECLARE_MULTICAST_DELEGATE(FBeachCampaignChangedEvent);
+
 /**
  * Non-persistent runtime state for the current stage, waves, kills and hull.
  * Only LogicCluster mutates it through the command methods below.
@@ -48,6 +50,7 @@ public:
     {
         bCombatActive = true;
         nextWaveTime = Now + config->CombatStartDelay;
+        NotifyChanged();
     }
 
     void BeginAirPhase(float Now)
@@ -64,6 +67,7 @@ public:
     void EndCombat()
     {
         bCombatActive = false;
+        NotifyChanged();
     }
 
     /**
@@ -86,35 +90,41 @@ public:
         health = FMath::Min(config->MaxBaseHealth, health + config->AirPhaseRepair);
         bCombatActive = false;
         nextWaveTime = 0.f;
+        NotifyChanged();
     }
 
     void StartNextWave(int32 EnemyCount)
     {
         ++wave;
         remaining = FMath::Max(0, EnemyCount);
+        NotifyChanged();
     }
 
     void SetEnemyCounts(int32 InActiveEnemies, int32 InRemaining)
     {
         activeEnemies = FMath::Max(0, InActiveEnemies);
         remaining = FMath::Max(0, InRemaining);
+        NotifyChanged();
     }
 
     void RegisterSpawnedEnemy()
     {
         activeEnemies = FMath::Max(0, activeEnemies + 1);
         remaining = FMath::Max(0, remaining - 1);
+        NotifyChanged();
     }
 
     void RegisterLostEnemy()
     {
         activeEnemies = FMath::Max(0, activeEnemies - 1);
         ++remaining;
+        NotifyChanged();
     }
 
     void Heal(float Amount)
     {
         health = FMath::Clamp(health + FMath::Max(0.f, Amount), 0.f, config->MaxBaseHealth);
+        NotifyChanged();
     }
 
     void RecordResolvedEnemy(bool bKilled, float IncomingDamage)
@@ -127,11 +137,13 @@ public:
         {
             health = FMath::Max(0.f, health - FMath::Max(0.f, IncomingDamage));
         }
+        NotifyChanged();
     }
 
     void ScheduleNextWave(float Now)
     {
         nextWaveTime = Now + config->WaveIntermissionDelay;
+        NotifyChanged();
     }
 
     void MarkFinished(bool bWon)
@@ -139,6 +151,7 @@ public:
         bFinished = true;
         bVictory = bWon;
         bCombatActive = false;
+        NotifyChanged();
     }
 
     void Initialize() override
@@ -189,6 +202,11 @@ protected:
     }
 
 private:
+    void NotifyChanged() const
+    {
+        OnChangedEvent.Broadcast();
+    }
+
     float health = 0.f;
     float nextWaveTime = 0.f;
     int32 kills = 0;
@@ -201,4 +219,8 @@ private:
     bool bCombatActive = false;
     bool bFinished = false;
     bool bVictory = false;
+
+public:
+    /** Generic notification for this Data object; listeners pull the current campaign state. */
+    mutable FBeachCampaignChangedEvent OnChangedEvent;
 };

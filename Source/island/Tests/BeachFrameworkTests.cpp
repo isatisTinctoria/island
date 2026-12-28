@@ -15,7 +15,6 @@
 #include "Data/BeachProjectileDataHandler.h"
 #include "Data/BeachSupplyDataHandler.h"
 #include "Data/BeachTurretDataHandler.h"
-#include "Events/BeachEventHub.h"
 #include "Misc/AutomationTest.h"
 #include "Storage/BeachStorageManager.h"
 
@@ -225,9 +224,7 @@ bool FBeachDataLifecycleTest::RunTest(const FString& Parameters)
 
     TArray<const FBeachEnemyConfig*> ConfigPointers = MakeConfigPointers(ConfigObjects);
     TBeachDataHandler<FBeachLifecycleTestData> Handler;
-    FBeachEventHub Hub;
-
-    TestTrue(TEXT("Handler initializes"), Handler.Initialize(ConfigPointers, &Hub));
+    TestTrue(TEXT("Handler initializes"), Handler.Initialize(ConfigPointers));
     TestEqual(TEXT("Registered config count"), Handler.NumConfigs(), 5);
     TestNull(TEXT("Unknown config returns no data"), Handler.CreateData(FName(TEXT("Enemy.Unknown"))).Pin().Get());
 
@@ -244,6 +241,13 @@ bool FBeachDataLifecycleTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Empty-cache load order"), FString::Join(FBeachLifecycleTestData::Trace, TEXT(",")), FString(TEXT("Initialize,ReloadDataByConfig,UpdateValue")));
     TestTrue(TEXT("Config values loaded before UpdateValue"), FMath::IsNearlyEqual(Data->Value, Data->config->MaxHealth));
     TestTrue(TEXT("Derived structure rebuilt after load"), FMath::IsNearlyEqual(Data->BuiltValue, Data->Value * 2.f));
+    int32 DestroyedEventCount = 0;
+    bool bWeakValidDuringDestroyEvent = false;
+    Data->OnDestroyedEvent.AddLambda([&DestroyedEventCount, &bWeakValidDuringDestroyEvent, &Data]
+    {
+        ++DestroyedEventCount;
+        bWeakValidDuringDestroyEvent = Data.IsValid();
+    });
 
     const FBeachCacheData SavedCache = Data->ToCacheData();
     TestTrue(TEXT("Exported cache has Value"), SavedCache.contains("Value"));
@@ -295,6 +299,9 @@ bool FBeachDataLifecycleTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Failed deinitialize keeps handler usable"), Handler.IsInitialized());
     Handler.DestroyData(ReusedGuid);
     Handler.DestroyData(Data);
+    TestEqual(TEXT("OnDestroy broadcasts the destroyed event once"), DestroyedEventCount, 1);
+    TestTrue(TEXT("Weak handle stays valid while OnDestroy listeners run"), bWeakValidDuringDestroyEvent);
+    TestFalse(TEXT("External weak handle expires after handler releases the object"), Data.IsValid());
     TestTrue(TEXT("Handler deinitializes after all data is emptied"), Handler.Deinitialize());
     TestFalse(TEXT("Handler stops accepting data after deinitialize"), Handler.IsInitialized());
     return true;
@@ -310,9 +317,8 @@ bool FBeachEnemyDataEventTest::RunTest(const FString& Parameters)
     TArray<TUniquePtr<FBeachEnemyConfig>> ConfigObjects = FBeachEnemyConfig::CreateDefaultConfigs();
     TArray<const FBeachEnemyConfig*> ConfigPointers = MakeConfigPointers(ConfigObjects);
 
-    FBeachEventHub Hub;
     TBeachEnemyDataHandler Handler;
-    TestTrue(TEXT("Enemy handler initializes"), Handler.Initialize(ConfigPointers, &Hub));
+    TestTrue(TEXT("Enemy handler initializes"), Handler.Initialize(ConfigPointers));
 
     TBeachDataHandle<TBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Soldier")));
     TestTrue(TEXT("Enemy data is created"), Enemy.IsValid());
@@ -320,23 +326,23 @@ bool FBeachEnemyDataEventTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Base speed comes from Config"), FMath::IsNearlyEqual(Enemy->GetRuntimeSpeed(), 215.f));
 
     int32 EventCount = 0;
-    FBeachHealthChangedEvent LastEvent;
-    const FDelegateHandle Handle = Hub.OnHealthChanged.AddLambda(
-        [&EventCount, &LastEvent](const FBeachHealthChangedEvent& Event)
+    float LastOldHealth = 0.f;
+    float LastNewHealth = 0.f;
+    const FDelegateHandle Handle = Enemy->OnHealthChangedEvent.AddLambda(
+        [&EventCount, &LastOldHealth, &LastNewHealth](float OldHealth, float NewHealth)
         {
             ++EventCount;
-            LastEvent = Event;
+            LastOldHealth = OldHealth;
+            LastNewHealth = NewHealth;
         });
 
     TestFalse(TEXT("Non-lethal damage leaves enemy alive"), Enemy->ApplyDamage(18.f));
     TestEqual(TEXT("One health event after damage"), EventCount, 1);
-    TestEqual(TEXT("Event data id is preserved"), LastEvent.DataId, Enemy->GetId());
-    TestTrue(TEXT("Event data guid is preserved"), LastEvent.DataGuid == Enemy->GetGuid());
-    TestTrue(TEXT("Event old health is correct"), FMath::IsNearlyEqual(LastEvent.OldHealth, 68.f));
-    TestTrue(TEXT("Event new health is correct"), FMath::IsNearlyEqual(LastEvent.NewHealth, 50.f));
-    TestFalse(TEXT("Damage event is not a death"), LastEvent.bDead);
+    TestTrue(TEXT("Event old health is correct"), FMath::IsNearlyEqual(LastOldHealth, 68.f));
+    TestTrue(TEXT("Event new health is correct"), FMath::IsNearlyEqual(LastNewHealth, 50.f));
+    TestFalse(TEXT("Damage event is not a death"), Enemy->IsDead());
 
-    Hub.OnHealthChanged.Remove(Handle);
+    Enemy->OnHealthChangedEvent.Remove(Handle);
     TestTrue(TEXT("Lethal damage reports death"), Enemy->ApplyDamage(50.f));
     TestEqual(TEXT("Unsubscribed listener receives nothing"), EventCount, 1);
     TestTrue(TEXT("Health never drops below zero"), FMath::IsNearlyZero(Enemy->GetHp()));
@@ -587,6 +593,10 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
 
     TBeachDataHandle<TBeachCampaignData> Data = Handler.CreateData(BeachConfigIds::CampaignDefault);
     TestTrue(TEXT("Campaign data is created"), Data.IsValid());
+    int32 CampaignChangedEvents = 0;
+    int32 CampaignDestroyedEvents = 0;
+    Data->OnChangedEvent.AddLambda([&CampaignChangedEvents] { ++CampaignChangedEvents; });
+    Data->OnDestroyedEvent.AddLambda([&CampaignDestroyedEvents] { ++CampaignDestroyedEvents; });
     TestTrue(TEXT("Campaign starts at full base health"), FMath::IsNearlyEqual(Data->GetHealth(), 100.f));
     TestEqual(TEXT("Campaign starts with zero kills"), Data->GetKills(), 0);
     TestEqual(TEXT("Campaign starts at stage one"), Data->GetStage(), 1);
@@ -649,8 +659,10 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Defeat is not victory"), Data->IsVictory());
     TestFalse(TEXT("Finished match is inactive"), Data->IsCombatActive());
     TestTrue(TEXT("Campaign cache export is empty"), Data->ToCacheData().isEmpty());
+    TestTrue(TEXT("Campaign state changes publish its concrete event"), CampaignChangedEvents > 0);
 
     Handler.DestroyData(Data);
+    TestEqual(TEXT("Campaign destroyed event published once"), CampaignDestroyedEvents, 1);
     return true;
 }
 
@@ -668,6 +680,10 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
 
     TBeachDataHandle<TBeachSupplyData> Data = Handler.CreateData(BeachConfigIds::SupplyBattleBuffs);
     TestTrue(TEXT("Supply data is created"), Data.IsValid());
+    int32 SupplyChangedEvents = 0;
+    int32 SupplyDestroyedEvents = 0;
+    Data->OnChangedEvent.AddLambda([&SupplyChangedEvents] { ++SupplyChangedEvents; });
+    Data->OnDestroyedEvent.AddLambda([&SupplyDestroyedEvents] { ++SupplyDestroyedEvents; });
     TestFalse(TEXT("No web debuff initially"), Data->IsWebActive(10.f));
     TestFalse(TEXT("No frenzy initially"), Data->IsFrenzyActive(10.f));
     TestTrue(TEXT("Neutral fire interval scale"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(10.f), 1.f));
@@ -705,8 +721,10 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Bird strike damage comes from supply config"), FMath::IsNearlyEqual(ConfigObject->BirdStrikeDamage, 190.f));
     TestTrue(TEXT("Bird strike radius comes from supply config"), FMath::IsNearlyEqual(ConfigObject->BirdStrikeSearchRadius, 4500.f));
     TestTrue(TEXT("Supply cache export is empty"), Data->ToCacheData().isEmpty());
+    TestTrue(TEXT("Supply state changes publish its concrete event"), SupplyChangedEvents > 0);
 
     Handler.DestroyData(Data);
+    TestEqual(TEXT("Supply destroyed event published once"), SupplyDestroyedEvents, 1);
     return true;
 }
 

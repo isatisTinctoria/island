@@ -22,7 +22,7 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
         return;
     }
 
-    if (InDataSubsystem == nullptr || !InDataSubsystem->IsReady() || InDataSubsystem->GetEventHub() == nullptr)
+    if (InDataSubsystem == nullptr || !InDataSubsystem->IsReady())
     {
         UE_LOG(LogBeachLogicCluster, Warning, TEXT("BEACH_LOGIC_NOT_READY data subsystem unavailable"));
         return;
@@ -40,17 +40,16 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
     }
 
     DataSubsystem = InDataSubsystem;
-    EventHub = InDataSubsystem->GetEventHub();
     EnemyHandler = MakeUnique<TBeachEnemyDataHandler>();
     TurretHandler = MakeUnique<TBeachTurretDataHandler>();
     ProjectileHandler = MakeUnique<TBeachProjectileDataHandler>();
     CampaignHandler = MakeUnique<TBeachCampaignDataHandler>();
     SupplyHandler = MakeUnique<TBeachSupplyDataHandler>();
-    if (!EnemyHandler->Initialize(InDataSubsystem->GetEnemyConfigs(), EventHub)
-        || !TurretHandler->Initialize({InDataSubsystem->GetTurretConfig()}, EventHub)
-        || !ProjectileHandler->Initialize({InDataSubsystem->GetProjectileConfig()}, EventHub)
-        || !CampaignHandler->Initialize({InDataSubsystem->GetCampaignConfig()}, EventHub)
-        || !SupplyHandler->Initialize({InDataSubsystem->GetSupplyConfig()}, EventHub))
+    if (!EnemyHandler->Initialize(InDataSubsystem->GetEnemyConfigs())
+        || !TurretHandler->Initialize({InDataSubsystem->GetTurretConfig()})
+        || !ProjectileHandler->Initialize({InDataSubsystem->GetProjectileConfig()})
+        || !CampaignHandler->Initialize({InDataSubsystem->GetCampaignConfig()})
+        || !SupplyHandler->Initialize({InDataSubsystem->GetSupplyConfig()}))
     {
         UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_HANDLER_INIT_FAILED"));
         EnemyHandler.Reset();
@@ -58,7 +57,6 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
         ProjectileHandler.Reset();
         CampaignHandler.Reset();
         SupplyHandler.Reset();
-        EventHub = nullptr;
         DataSubsystem.Reset();
         OwnerGameMode.Reset();
         return;
@@ -86,7 +84,6 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
         ProjectileHandler.Reset();
         TurretHandler.Reset();
         EnemyHandler.Reset();
-        EventHub = nullptr;
         DataSubsystem.Reset();
         OwnerGameMode.Reset();
         UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_RUNTIME_INIT_FAILED"));
@@ -141,7 +138,6 @@ void UBeachLogicCluster::Shutdown()
     SupplyData.Reset();
     TurretData.Reset();
     OwnerGameMode.Reset();
-    EventHub = nullptr;
     DataSubsystem.Reset();
 
     UE_LOG(LogBeachLogicCluster, Display, TEXT("BEACH_LOGIC_STOPPED"));

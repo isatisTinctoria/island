@@ -3,7 +3,8 @@
 #include "CoreMinimal.h"
 #include "Config/BeachEnemyConfig.h"
 #include "Data/BeachData.h"
-#include "Events/BeachEventHub.h"
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FBeachEnemyHealthChangedEvent, float OldHealth, float NewHealth);
 
 /**
  * Runtime state for one regular enemy. Data is pure C++; a presentation
@@ -107,17 +108,9 @@ public:
         hp = FMath::Max(0.f, hp - Damage);
         bDead = hp <= 0.f;
 
-        if (eventHub != nullptr && !FMath::IsNearlyEqual(OldHealth, hp))
+        if (!FMath::IsNearlyEqual(OldHealth, hp))
         {
-            FBeachHealthChangedEvent Event;
-            Event.DataId = id;
-            Event.DataGuid = guid;
-            Event.ConfigId = config->GetConfigId();
-            Event.OldHealth = OldHealth;
-            Event.NewHealth = hp;
-            Event.MaxHealth = maxHp;
-            Event.bDead = bDead;
-            eventHub->OnHealthChanged.Broadcast(Event);
+            OnHealthChangedEvent.Broadcast(OldHealth, hp);
         }
 
         return bDead;
@@ -156,4 +149,8 @@ private:
     float contactDamage = 0.f;
     bool bDead = false;
     bool bResolved = false;
+
+public:
+    /** State-change notifications: listeners may then read current health/death state from this Data. */
+    mutable FBeachEnemyHealthChangedEvent OnHealthChangedEvent;
 };

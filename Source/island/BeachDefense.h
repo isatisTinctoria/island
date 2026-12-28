@@ -25,6 +25,7 @@ class UInputMappingContext;
 class UMaterialInterface;
 class UBeachLogicCluster;
 class TBeachCampaignData;
+class TBeachSupplyData;
 
 UCLASS(Blueprintable)
 class ISLAND_API ABeachTurret : public APawn
@@ -152,6 +153,11 @@ private:
     double BestGroundDistance=1.e12;
     int32 GroundRecoveryAttempts=0;
     bool bResolvedPresentation=false;
+    FDelegateHandle EnemyHealthChangedHandle;
+    FDelegateHandle EnemyDestroyedHandle;
+    void HandleEnemyHealthChangedEvent(float OldHealth,float NewHealth);
+    void HandleEnemyDataDestroyedEvent();
+    void UnbindEnemyDataEvents();
     void CheckGroundProgress();
 };
 
@@ -286,6 +292,9 @@ class ISLAND_API UBeachStatusWidget : public UUserWidget
 {
     GENERATED_BODY()
 public:
+    virtual bool Initialize() override;
+    void Reload(UBeachLogicCluster* InLogic,const TBeachCampaignData* InCampaign=nullptr,const TBeachSupplyData* InSupply=nullptr);
+    void OnDestroy();
     UFUNCTION(BlueprintCallable) void UpdateScore();
     UFUNCTION(BlueprintCallable) void UpdateIntegrity();
     UFUNCTION(BlueprintCallable) void UpdateSupplies();
@@ -297,6 +306,18 @@ protected:
 private:
     UFUNCTION() void RestartFromButton();
     UFUNCTION() void MenuFromResult();
+    void HandleCampaignChangedEvent();
+    void HandleCampaignDestroyedEvent();
+    void HandleSupplyChangedEvent();
+    void HandleSupplyDestroyedEvent();
+    void UnbindStatusEvents();
+    UBeachLogicCluster* Logic=nullptr;
+    const TBeachCampaignData* Campaign=nullptr;
+    const TBeachSupplyData* SupplyData=nullptr;
+    FDelegateHandle CampaignChangedHandle;
+    FDelegateHandle CampaignDestroyedHandle;
+    FDelegateHandle SupplyChangedHandle;
+    FDelegateHandle SupplyDestroyedHandle;
     bool bShowingResult = false;
 };
 
@@ -309,11 +330,9 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void DrawHUD() override;
     void SetBattleHUDVisible(bool bVisible);
+    void NotifyEnemyDamaged(float Health,float MaxHealth,bool bDead);
 private:
-    void HandleEnemyHealthChanged(const struct FBeachHealthChangedEvent& Event);
-
     UPROPERTY() TObjectPtr<UBeachStatusWidget> Status;
-    FDelegateHandle EnemyHealthChangedHandle;
     float HitFeedbackUntil = 0.f;
     float HitTargetHealth = 0.f;
     bool bLastHitKilled = false;

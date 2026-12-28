@@ -6,9 +6,10 @@
 
 #include <type_traits>
 
-class FBeachEventHub;
 template <class TData>
 class TBeachDataHandler;
+
+DECLARE_MULTICAST_DELEGATE(FBeachDataDestroyedEvent);
 
 /**
  * Base for pure C++ runtime data bound to one immutable config type.
@@ -70,6 +71,7 @@ public:
 
     virtual void OnDestroy()
     {
+        OnDestroyedEvent.Broadcast();
         cacheData.clear();
     }
 
@@ -117,7 +119,10 @@ protected:
     int32 id = 0;
     FGuid guid;
     FBeachCacheData cacheData;
-    FBeachEventHub* eventHub = nullptr;
+
+public:
+    /** Presentation-facing notification; zero parameters, listeners clear their own bindings. */
+    mutable FBeachDataDestroyedEvent OnDestroyedEvent;
 
 private:
     template <class TData>

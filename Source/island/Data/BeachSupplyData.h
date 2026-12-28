@@ -4,6 +4,8 @@
 #include "Config/BeachSupplyConfig.h"
 #include "Data/BeachData.h"
 
+DECLARE_MULTICAST_DELEGATE(FBeachSupplyChangedEvent);
+
 /**
  * In-level temporary supply/buff state. Inventory counts and save data remain
  * in UBeachTravelSession until the economy/resource modules are migrated.
@@ -42,29 +44,34 @@ public:
     void ApplyWeb(float Now)
     {
         webUntil = FMath::Max(webUntil, Now + config->WebDuration);
+        NotifyChanged();
     }
 
     void ClearWeb()
     {
         webUntil = 0.f;
+        NotifyChanged();
     }
 
     void StartFrenzy(float Now)
     {
         frenzyUntil = Now + config->FrenzyDuration;
+        NotifyChanged();
     }
 
     void SetMessage(const FString& Text, float Now)
     {
         supplyMessage = Text;
         messageUntil = Now + config->MessageDuration;
+        NotifyChanged();
     }
 
     void ClearExpiredMessage(float Now)
     {
-        if (Now > messageUntil)
+        if (Now > messageUntil && !supplyMessage.IsEmpty())
         {
             supplyMessage.Empty();
+            NotifyChanged();
         }
     }
 
@@ -117,8 +124,17 @@ protected:
     }
 
 private:
+    void NotifyChanged() const
+    {
+        OnChangedEvent.Broadcast();
+    }
+
     float webUntil = 0.f;
     float frenzyUntil = 0.f;
     float messageUntil = 0.f;
     FString supplyMessage;
+
+public:
+    /** Buff/message state notification; listeners read current values from this Data. */
+    mutable FBeachSupplyChangedEvent OnChangedEvent;
 };

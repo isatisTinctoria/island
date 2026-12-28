@@ -4,6 +4,8 @@
 #include "Config/BeachTurretConfig.h"
 #include "Data/BeachData.h"
 
+DECLARE_MULTICAST_DELEGATE(FBeachTurretChangedEvent);
+
 /**
  * Per-turret runtime state with no persisted fields.
  * Aim transforms, camera and components stay on the presentation Object.
@@ -31,16 +33,19 @@ public:
     void SetSensitivity(float InSensitivity)
     {
         sensitivity = FMath::Clamp(InSensitivity, 0.18f, 1.2f);
+        NotifyChanged();
     }
 
     void SetZoom(bool bInZoom)
     {
         bZoom = bInZoom;
+        NotifyChanged();
     }
 
     void NotifyShot(float Now, float IntervalScale)
     {
         nextShotTime = Now + config->FireInterval * FMath::Max(0.f, IntervalScale);
+        NotifyChanged();
     }
 
     /**
@@ -98,7 +103,15 @@ protected:
     }
 
 private:
+    void NotifyChanged() const
+    {
+        OnChangedEvent.Broadcast();
+    }
+
     float sensitivity = 0.f;
     float nextShotTime = 0.f;
     bool bZoom = false;
+
+public:
+    mutable FBeachTurretChangedEvent OnChangedEvent;
 };

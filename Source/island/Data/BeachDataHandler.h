@@ -4,7 +4,6 @@
 #include "Config/BeachConfig.h"
 #include "Data/BeachData.h"
 #include "Data/BeachDataHandle.h"
-#include "Events/BeachEventHub.h"
 
 #include <type_traits>
 
@@ -24,7 +23,7 @@ public:
 
     static_assert(std::is_base_of_v<TBeachData<TConfig>, TData>, "TData must derive from TBeachData<TConfig>");
 
-    bool Initialize(const TArray<const TConfig*>& InConfigs, FBeachEventHub* InEvents = nullptr)
+    bool Initialize(const TArray<const TConfig*>& InConfigs)
     {
         if (OwnedData.Num() != 0)
         {
@@ -52,7 +51,6 @@ public:
         }
 
         Configs = MoveTemp(Pending);
-        EventHub = InEvents;
         NextRuntimeId = 0;
         bInitialized = true;
         return true;
@@ -70,7 +68,6 @@ public:
         }
 
         Configs.Reset();
-        EventHub = nullptr;
         bInitialized = false;
         return true;
     }
@@ -129,7 +126,6 @@ public:
 
         TSharedPtr<TData> Data = MakeShared<TData>();
         Data->config = FoundConfig;
-        Data->eventHub = EventHub;
         Data->id = ++NextRuntimeId;
         Data->guid = DataGuid;
 
@@ -210,7 +206,6 @@ public:
 private:
     TMap<FName, const TConfig*> Configs;
     TMap<FGuid, TSharedPtr<TData>> OwnedData;
-    FBeachEventHub* EventHub = nullptr;
     int32 NextRuntimeId = 0;
     bool bInitialized = false;
 };

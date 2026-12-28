@@ -18,7 +18,6 @@
 
 class ABeachEnemy;
 class ABeachGameMode;
-class FBeachEventHub;
 class UBeachDataSubsystem;
 
 /**
@@ -46,11 +45,6 @@ public:
     const TBeachCampaignData* GetCampaignData() const;
 
     const TBeachSupplyData* GetSupplyData() const;
-
-    FBeachEventHub* GetEventHub() const
-    {
-        return EventHub;
-    }
 
     FBeachStorageManager* GetStorageManager() const
     {
@@ -138,7 +132,6 @@ private:
 
     TWeakObjectPtr<ABeachGameMode> OwnerGameMode;
     TWeakObjectPtr<UBeachDataSubsystem> DataSubsystem;
-    FBeachEventHub* EventHub = nullptr;
     TUniquePtr<FBeachStorageManager> StorageManager;
     TUniquePtr<TBeachEnemyDataHandler> EnemyHandler;
     TUniquePtr<TBeachTurretDataHandler> TurretHandler;

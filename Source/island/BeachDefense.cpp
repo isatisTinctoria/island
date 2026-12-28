@@ -450,7 +450,36 @@ void ABeachEnemy::ConfigureKind(EBeachEnemyKind NewKind)
 }
 void ABeachEnemy::BindData(const TBeachDataHandle<const TBeachEnemyData>& InData)
 {
+    UnbindEnemyDataEvents();
     data=InData;
+    if (const TSharedPtr<const TBeachEnemyData> Locked=data.Pin())
+    {
+        EnemyHealthChangedHandle=Locked->OnHealthChangedEvent.AddUObject(this,&ABeachEnemy::HandleEnemyHealthChangedEvent);
+        EnemyDestroyedHandle=Locked->OnDestroyedEvent.AddUObject(this,&ABeachEnemy::HandleEnemyDataDestroyedEvent);
+    }
+}
+void ABeachEnemy::UnbindEnemyDataEvents()
+{
+    if (const TSharedPtr<const TBeachEnemyData> Locked=data.Pin())
+    {
+        if (EnemyHealthChangedHandle.IsValid()) Locked->OnHealthChangedEvent.Remove(EnemyHealthChangedHandle);
+        if (EnemyDestroyedHandle.IsValid()) Locked->OnDestroyedEvent.Remove(EnemyDestroyedHandle);
+    }
+    EnemyHealthChangedHandle.Reset();
+    EnemyDestroyedHandle.Reset();
+}
+void ABeachEnemy::HandleEnemyHealthChangedEvent(float OldHealth,float NewHealth)
+{
+    const TSharedPtr<const TBeachEnemyData> Locked=data.Pin();
+    if (!Locked.IsValid()) return;
+    if (APlayerController* PC=UGameplayStatics::GetPlayerController(this,0))
+        if (ABeachHUD* HUD=Cast<ABeachHUD>(PC->GetHUD()))
+            HUD->NotifyEnemyDamaged(Locked->GetHp(),Locked->GetMaxHp(),Locked->IsDead());
+}
+void ABeachEnemy::HandleEnemyDataDestroyedEvent()
+{
+    UnbindEnemyDataEvents();
+    data.Reset();
 }
 void ABeachEnemy::BeginPlay()
 {
@@ -597,6 +626,7 @@ void ABeachEnemy::EndPlay(const EEndPlayReason::Type EndPlayReason)
     // A pawn can be destroyed by the world without reaching the defence or
     // receiving a lethal hit (for example, by falling below the map).
     const bool bWasResolved=IsResolved();
+    UnbindEnemyDataEvents();
     if (EndPlayReason==EEndPlayReason::Destroyed && !bWasResolved && data.IsValid())
     {
         if (auto* GM=Mode(this); GM && GM->GetLogicCluster())
@@ -1251,6 +1281,67 @@ void ABeachGameMode::EndMatchResult(bool bWon)
     if (LogicCluster) LogicCluster->EndMatchResult(bWon);
 }
 
+bool UBeachStatusWidget::Initialize()
+{
+    return Super::Initialize();
+}
+void UBeachStatusWidget::Reload(UBeachLogicCluster* InLogic,const TBeachCampaignData* InCampaign,const TBeachSupplyData* InSupply)
+{
+    OnDestroy();
+    Logic=InLogic;
+    Campaign=InCampaign?InCampaign:(Logic?Logic->GetCampaignData():nullptr);
+    SupplyData=InSupply?InSupply:(Logic?Logic->GetSupplyData():nullptr);
+    bShowingResult=false;
+    if (Campaign)
+    {
+        CampaignChangedHandle=Campaign->OnChangedEvent.AddUObject(this,&UBeachStatusWidget::HandleCampaignChangedEvent);
+        CampaignDestroyedHandle=Campaign->OnDestroyedEvent.AddUObject(this,&UBeachStatusWidget::HandleCampaignDestroyedEvent);
+    }
+    if (SupplyData)
+    {
+        SupplyChangedHandle=SupplyData->OnChangedEvent.AddUObject(this,&UBeachStatusWidget::HandleSupplyChangedEvent);
+        SupplyDestroyedHandle=SupplyData->OnDestroyedEvent.AddUObject(this,&UBeachStatusWidget::HandleSupplyDestroyedEvent);
+    }
+    UpdateScore();
+    UpdateIntegrity();
+    UpdateSupplies();
+    UpdateResult();
+}
+void UBeachStatusWidget::UnbindStatusEvents()
+{
+    if (Campaign)
+    {
+        if (CampaignChangedHandle.IsValid()) Campaign->OnChangedEvent.Remove(CampaignChangedHandle);
+        if (CampaignDestroyedHandle.IsValid()) Campaign->OnDestroyedEvent.Remove(CampaignDestroyedHandle);
+    }
+    if (SupplyData)
+    {
+        if (SupplyChangedHandle.IsValid()) SupplyData->OnChangedEvent.Remove(SupplyChangedHandle);
+        if (SupplyDestroyedHandle.IsValid()) SupplyData->OnDestroyedEvent.Remove(SupplyDestroyedHandle);
+    }
+    CampaignChangedHandle.Reset();
+    CampaignDestroyedHandle.Reset();
+    SupplyChangedHandle.Reset();
+    SupplyDestroyedHandle.Reset();
+}
+void UBeachStatusWidget::OnDestroy()
+{
+    UnbindStatusEvents();
+    Campaign=nullptr;
+    SupplyData=nullptr;
+    Logic=nullptr;
+    bShowingResult=false;
+}
+void UBeachStatusWidget::HandleCampaignChangedEvent()
+{
+    UpdateScore();
+    UpdateIntegrity();
+    UpdateSupplies();
+    UpdateResult();
+}
+void UBeachStatusWidget::HandleCampaignDestroyedEvent() { OnDestroy(); }
+void UBeachStatusWidget::HandleSupplyChangedEvent() { UpdateSupplies(); }
+void UBeachStatusWidget::HandleSupplyDestroyedEvent() { OnDestroy(); }
 void UBeachStatusWidget::NativeConstruct()
 {
     Super::NativeConstruct();
@@ -1338,34 +1429,30 @@ void UBeachStatusWidget::RestartFromButton()
 void ABeachHUD::BeginPlay()
 {
     Super::BeginPlay();
-    if (UGameInstance* GameInstance=GetGameInstance())
-    {
-        if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetEventHub())
-            EnemyHealthChangedHandle=DataSubsystem->GetEventHub()->OnHealthChanged.AddUObject(this,&ABeachHUD::HandleEnemyHealthChanged);
-    }
     if (auto* GM=Mode(this))
         if (GM->StatusWidgetClass)
         {
             Status=CreateWidget<UBeachStatusWidget>(GetOwningPlayerController(),GM->StatusWidgetClass);
-            if (Status) { Status->SetVisibility(GM->IsCombatActive()?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed); Status->AddToViewport(); }
+            if (Status)
+            {
+                UBeachLogicCluster* Logic=GM->GetLogicCluster();
+                Status->Reload(Logic,GM->GetCampaignData(),Logic?Logic->GetSupplyData():nullptr);
+                Status->SetVisibility(GM->IsCombatActive()?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
+                Status->AddToViewport();
+            }
         }
 }
 void ABeachHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-    if (UGameInstance* GameInstance=GetGameInstance())
-    {
-        if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetEventHub())
-            DataSubsystem->GetEventHub()->OnHealthChanged.Remove(EnemyHealthChangedHandle);
-    }
-    EnemyHealthChangedHandle.Reset();
+    if (Status) Status->OnDestroy();
     Super::EndPlay(EndPlayReason);
 }
-void ABeachHUD::HandleEnemyHealthChanged(const FBeachHealthChangedEvent& Event)
+void ABeachHUD::NotifyEnemyDamaged(float Health,float MaxHealth,bool bDead)
 {
     if (!GetWorld()) return;
     HitFeedbackUntil=GetWorld()->GetTimeSeconds()+.36f;
-    HitTargetHealth=FMath::Clamp(Event.NewHealth/FMath::Max(1.f,Event.MaxHealth),0.f,1.f);
-    bLastHitKilled=Event.bDead;
+    HitTargetHealth=FMath::Clamp(Health/FMath::Max(1.f,MaxHealth),0.f,1.f);
+    bLastHitKilled=bDead;
 }
 void ABeachHUD::SetBattleHUDVisible(bool bVisible)
 {

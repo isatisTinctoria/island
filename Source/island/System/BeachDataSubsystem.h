@@ -8,7 +8,6 @@
 #include "Config/BeachProjectileConfig.h"
 #include "Config/BeachSupplyConfig.h"
 #include "Config/BeachTurretConfig.h"
-#include "Events/BeachEventHub.h"
 #include "BeachDataSubsystem.generated.h"
 
 /**
@@ -30,11 +29,6 @@ public:
     bool IsReady() const
     {
         return bReady;
-    }
-
-    FBeachEventHub* GetEventHub() const
-    {
-        return EventHub.Get();
     }
 
     const TArray<const FBeachEnemyConfig*>& GetEnemyConfigs() const { return EnemyConfigs; }
@@ -59,6 +53,5 @@ private:
     const FBeachTurretConfig* TurretConfig = nullptr;
     const FBeachCampaignConfig* CampaignConfig = nullptr;
     const FBeachSupplyConfig* SupplyConfig = nullptr;
-    TUniquePtr<FBeachEventHub> EventHub;
     bool bReady = false;
 };
