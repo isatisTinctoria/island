@@ -673,7 +673,6 @@ namespace
         auto* Turret=LoadObject<UBlueprint>(nullptr,*(Root+TEXT("Blueprints/BP_Turret.BP_Turret")));
         if (Turret)
         {
-            CastChecked<ABeachTurret>(Turret->GeneratedClass->GetDefaultObject())->Sensitivity=.55f;
             SaveAsset(Turret);
         }
         return true;
@@ -1268,7 +1267,6 @@ int32 UBeachBuildCommandlet::Main(const FString& Params)
 #endif
     return 0;
 }
-
 
 
 

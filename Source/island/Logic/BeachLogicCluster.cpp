@@ -70,3 +70,15 @@ bool UBeachLogicCluster::ApplyEnemyDamage(TBeachEnemyData& EnemyData, float Dama
 
     return EnemyData.ApplyDamage(Damage);
 }
+
+bool UBeachLogicCluster::ApplyProjectileDamage(TBeachProjectileData& ProjectileData, TBeachEnemyData& EnemyData)
+{
+    if (!bInitialized || ProjectileData.GetDamage() <= 0.f || EnemyData.IsDead() || EnemyData.IsResolved())
+    {
+        return false;
+    }
+
+    const float Before = EnemyData.GetHp();
+    ApplyEnemyDamage(EnemyData, ProjectileData.GetDamage());
+    return EnemyData.GetHp() < Before;
+}

@@ -1,5 +1,6 @@
 #include "BeachDefense.h"
 #include "BeachIntro.h"
+#include "Config/BeachConfigIds.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraActor.h"
 #include "HAL/FileManager.h"
@@ -113,10 +114,44 @@ ABeachTurret::ABeachTurret()
 void ABeachTurret::BeginPlay()
 {
     Super::BeginPlay();
+    if (!data.IsValid())
+    {
+        if (UGameInstance* GameInstance=GetGameInstance())
+        {
+            if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetTurretDataHandler())
+                data=DataSubsystem->GetTurretDataHandler()->CreateData(BeachConfigIds::TurretPlayer);
+        }
+    }
+    if (data.IsValid())
+    {
+        if (const UBeachTravelSession* Session=Cast<UBeachTravelSession>(GetGameInstance()))
+            data->SetSensitivity(Session->AimSensitivity);
+    }
+    else
+    {
+        UE_LOG(LogTemp,Error,TEXT("BEACH_TURRET_DATA_MISSING"));
+    }
     if (auto* PC = Cast<APlayerController>(GetController()))
         if (auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
             if (Mapping) Subsystem->AddMappingContext(Mapping,0);
     PitchPivot->SetRelativeRotation(FRotator(-3.5f,0,0));
+}
+void ABeachTurret::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (data.IsValid())
+    {
+        if (UGameInstance* GameInstance=GetGameInstance())
+        {
+            if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetTurretDataHandler())
+                DataSubsystem->GetTurretDataHandler()->DestroyData(data);
+        }
+        if (data.IsValid())
+        {
+            data->OnDestroy();
+            data.Reset();
+        }
+    }
+    Super::EndPlay(EndPlayReason);
 }
 void ABeachTurret::SetupPlayerInputComponent(UInputComponent* Input)
 {
@@ -142,8 +177,8 @@ void ABeachTurret::SetupPlayerInputComponent(UInputComponent* Input)
 }
 void ABeachTurret::Look(const FInputActionValue& Value) { AimInput(Value.Get<FVector2D>()); }
 void ABeachTurret::Fire(const FInputActionValue&) { FireInput(); }
-void ABeachTurret::Zoom(const FInputActionValue&) { if (Mode(this) && Mode(this)->bCombatActive && !Mode(this)->bFinished) bZoom = true; }
-void ABeachTurret::EndZoom(const FInputActionValue&) { bZoom = false; }
+void ABeachTurret::Zoom(const FInputActionValue&) { if (data.IsValid() && Mode(this) && Mode(this)->bCombatActive && !Mode(this)->bFinished) data->SetZoom(true); }
+void ABeachTurret::EndZoom(const FInputActionValue&) { if (data.IsValid()) data->SetZoom(false); }
 void ABeachTurret::RestartMatch(const FInputActionValue&) { if (Mode(this) && Mode(this)->bFinished) Mode(this)->RestartDefence(); }
 void ABeachTurret::PauseKey() { if (auto* GM=Mode(this)) GM->TogglePauseMenu(); }
 void ABeachTurret::UseWine() { UseSupply(EBeachSupply::RiceWine); }
@@ -151,19 +186,18 @@ void ABeachTurret::UseSpicy() { UseSupply(EBeachSupply::SpicyNoodles); }
 void ABeachTurret::UseFire() { UseSupply(EBeachSupply::Firestorm); }
 void ABeachTurret::UseBirds() { UseSupply(EBeachSupply::Birds); }
 void ABeachTurret::UseSupply(EBeachSupply Supply) { if (auto* GM=Mode(this)) GM->UseSupply(Supply); }
+void ABeachTurret::SetSensitivity(float InSensitivity) { if (data.IsValid()) data->SetSensitivity(InSensitivity); }
+float ABeachTurret::GetSensitivity() const { return data.IsValid() ? data->GetSensitivity() : .55f; }
 void ABeachTurret::ApplyAim(FVector2D MouseDelta)
 {
-    if (Mode(this) && (!Mode(this)->bCombatActive || Mode(this)->bFinished)) return;
-    const float S = Sensitivity * (bZoom ? .55f : 1.f);
+    if (!data.IsValid() || (Mode(this) && (!Mode(this)->bCombatActive || Mode(this)->bFinished))) return;
     const auto* GM=Mode(this);
     const bool bAir=GM && GM->bAirCombat;
-    const float RawYaw=YawPivot->GetRelativeRotation().Yaw+MouseDelta.X*S;
-    const float Yaw=bAir?FMath::UnwindDegrees(RawYaw):FMath::Clamp(RawYaw,-85.f,85.f);
-    const float Pitch=FMath::Clamp(PitchPivot->GetRelativeRotation().Pitch+MouseDelta.Y*S,bAir?-70.f:-32.f,bAir?75.f:30.f);
-    YawPivot->SetRelativeRotation(FRotator(0,Yaw,0));
-    PitchPivot->SetRelativeRotation(FRotator(Pitch,0,0));
+    const FVector2D Aim=data->ApplyAimDelta(MouseDelta,YawPivot->GetRelativeRotation().Yaw,PitchPivot->GetRelativeRotation().Pitch,bAir);
+    YawPivot->SetRelativeRotation(FRotator(0,Aim.X,0));
+    PitchPivot->SetRelativeRotation(FRotator(Aim.Y,0,0));
 }
-bool ABeachTurret::CanFire() const { return ProjectileClass && GetWorld()->GetTimeSeconds() >= NextShot && (!Mode(this) || (Mode(this)->bCombatActive && !Mode(this)->bFinished)); }
+bool ABeachTurret::CanFire() const { return ProjectileClass && data.IsValid() && data->IsShotReady(GetWorld()->GetTimeSeconds()) && (!Mode(this) || (Mode(this)->bCombatActive && !Mode(this)->bFinished)); }
 bool ABeachTurret::TraceAim(FHitResult& Hit) const
 {
     const FVector Start=Camera->GetComponentLocation();
@@ -178,7 +212,8 @@ bool ABeachTurret::TraceAim(FHitResult& Hit) const
         FHitResult Assist;
         Params.bTraceComplex=false;
         const FVector Limit=bDirectHit?Hit.ImpactPoint:End;
-        if (GetWorld()->SweepSingleByChannel(Assist,Start,Limit,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(20.f),Params))
+        const float AssistRadius=data.IsValid()?data->config->AirAimAssistRadius:20.f;
+        if (GetWorld()->SweepSingleByChannel(Assist,Start,Limit,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(AssistRadius),Params))
         {
             if (const auto* Enemy=Cast<ABeachEnemy>(Assist.GetActor());Enemy && Enemy->IsAirborne() && Enemy->data.IsValid() && Enemy->data->GetHp()>0)
             {
@@ -196,8 +231,9 @@ FVector ABeachTurret::CalculateAimPoint() const
 }
 void ABeachTurret::SpawnRound(FVector AimPoint)
 {
+    if (!data.IsValid() || data->config->ProjectileConfig==nullptr) return;
     auto* GM=Mode(this);
-    NextShot=GetWorld()->GetTimeSeconds()+FireInterval*(GM?GM->FireIntervalScale():1.f);
+    data->NotifyShot(GetWorld()->GetTimeSeconds(),GM?GM->FireIntervalScale():1.f);
     FHitResult AirHit;
     // Aimed air shots use the exact camera ray. A fast airborne target can
     // otherwise leave the muzzle-to-target path before the physical tracer arrives.
@@ -216,13 +252,15 @@ void ABeachTurret::SpawnRound(FVector AimPoint)
     Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     if (auto* Round=GetWorld()->SpawnActor<ABeachProjectile>(ProjectileClass,Muzzle->GetComponentLocation(),(AimPoint-Muzzle->GetComponentLocation()).Rotation(),Params))
     {
-        Round->Damage*=GM?GM->RoundDamageScale():1.f;
-        if (AirTarget) Round->ResolveAirHit(AirTarget,AirHit);
-        else if (GM && GM->bAirCombat)
+        if (!Round->data.IsValid())
         {
-            Round->Movement->MaxSpeed=18000.f;
-            Round->Movement->SetVelocityInLocalSpace(FVector(18000,0,0));
+            UE_LOG(LogTemp,Error,TEXT("BEACH_PROJECTILE_DATA_MISSING"));
+            Round->Destroy();
+            return;
         }
+        Round->data->ScaleDamage(GM?GM->RoundDamageScale():1.f);
+        if (AirTarget) Round->ResolveAirHit(AirTarget,AirHit);
+        else if (GM && GM->bAirCombat) Round->EnableAirFlight();
     }
 }
 void ABeachTurret::ShowMuzzleFlash()
@@ -236,7 +274,8 @@ void ABeachTurret::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (GetWorld()->GetTimeSeconds() >= FlashUntil) { FlashMesh->SetVisibility(false); Flash->SetIntensity(0); }
-    Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView,bZoom ? 42.f : 85.f,DeltaSeconds,18));
+    const float TargetFOV=data.IsValid()?(data->IsZooming()?data->config->ZoomFOV:data->config->AimFOV):85.f;
+    Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView,TargetFOV,DeltaSeconds,18));
 }
 
 ABeachProjectile::ABeachProjectile()
@@ -260,43 +299,95 @@ ABeachProjectile::ABeachProjectile()
 void ABeachProjectile::BeginPlay()
 {
     Super::BeginPlay();
+    if (!data.IsValid())
+    {
+        if (UGameInstance* GameInstance=GetGameInstance())
+        {
+            if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetProjectileDataHandler())
+                data=DataSubsystem->GetProjectileDataHandler()->CreateData(BeachConfigIds::ProjectilePlayerCannon);
+        }
+    }
+    if (data.IsValid())
+    {
+        const FBeachProjectileConfig* ProjectileConfig=data->config;
+        Movement->InitialSpeed=ProjectileConfig->FlightSpeed;
+        Movement->MaxSpeed=ProjectileConfig->FlightSpeed;
+        Movement->ProjectileGravityScale=ProjectileConfig->GravityScale;
+        Movement->Velocity=GetActorForwardVector()*ProjectileConfig->FlightSpeed;
+        SetLifeSpan(ProjectileConfig->LifeSpan);
+    }
+    else
+    {
+        UE_LOG(LogTemp,Error,TEXT("BEACH_PROJECTILE_DATA_MISSING"));
+    }
     Collision->IgnoreActorWhenMoving(GetOwner(),true);
     Collision->OnComponentHit.AddDynamic(this,&ABeachProjectile::OnHit);
 }
+void ABeachProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (data.IsValid())
+    {
+        if (UGameInstance* GameInstance=GetGameInstance())
+        {
+            if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetProjectileDataHandler())
+                DataSubsystem->GetProjectileDataHandler()->DestroyData(data);
+        }
+        if (data.IsValid())
+        {
+            data->OnDestroy();
+            data.Reset();
+        }
+    }
+    Super::EndPlay(EndPlayReason);
+}
 void ABeachProjectile::OnHit(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, FVector, const FHitResult& Hit)
 {
-    if (bResolved || Other == GetOwner()) return;
-    bResolved = true;
+    if (!data.IsValid() || data->IsResolved() || Other == GetOwner()) return;
+    data->MarkResolved();
     if (HitSound) UGameplayStatics::PlaySoundAtLocation(this,HitSound,Hit.ImpactPoint,.35f,FMath::FRandRange(.85f,1.2f));
     ResolveHit(Other,Hit);
 }
 bool ABeachProjectile::DamageEnemy(AActor* Target)
 {
     auto* Enemy=Cast<ABeachEnemy>(Target);
-    if (!IsValid(Enemy) || !Enemy->data.IsValid() || Enemy->data->GetHp()<=0) return false;
+    if (!data.IsValid() || !IsValid(Enemy) || !Enemy->data.IsValid() || Enemy->data->GetHp()<=0) return false;
+    ABeachGameMode* GameMode=Mode(this);
+    UBeachLogicCluster* Logic=GameMode?GameMode->GetLogicCluster():nullptr;
+    if (!Logic || !Logic->IsInitialized())
+    {
+        UE_LOG(LogTemp,Warning,TEXT("BEACH_LOGIC_MISSING projectile_damage_ignored"));
+        return false;
+    }
     const float Before=Enemy->data->GetHp();
-    UGameplayStatics::ApplyDamage(Enemy,Damage,GetInstigatorController(),this,UDamageType::StaticClass());
-    if (Enemy->data->GetHp()<Before)
+    const bool bApplied=Logic->ApplyProjectileDamage(*data,*Enemy->data);
+    if (bApplied)
     {
         if (Enemy->IsAirborne())
-            UE_LOG(LogTemp,Display,TEXT("AIR_DAMAGE target=%s damage=%.0f health=%.0f->%.0f"),*Enemy->GetName(),Damage,Before,Enemy->data->GetHp());
+            UE_LOG(LogTemp,Display,TEXT("AIR_DAMAGE target=%s damage=%.0f health=%.0f->%.0f"),*Enemy->GetName(),data->GetDamage(),Before,Enemy->data->GetHp());
     }
-    return true;
+    return bApplied;
 }
 void ABeachProjectile::ResolveAirHit(AActor* Target,const FHitResult& Hit)
 {
-    if (bResolved) return;
-    bResolved=true;
+    if (!data.IsValid() || data->IsResolved()) return;
+    data->MarkResolved();
     // The shot is already resolved by the crosshair. Keep the flying tracer,
     // disable further collision, and end it at the impact distance.
     Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    constexpr float TracerSpeed=18000.f;
+    const float TracerSpeed=data->config->AirFlightSpeed;
     Movement->MaxSpeed=TracerSpeed;
     Movement->SetVelocityInLocalSpace(FVector(TracerSpeed,0,0));
     SetLifeSpan(FMath::Max(.035f,FVector::Dist(GetActorLocation(),Hit.ImpactPoint)/TracerSpeed));
     UE_LOG(LogTemp,Display,TEXT("AIR_AIM_HIT target=%s zone=%s"),*GetNameSafe(Target),*GetNameSafe(Hit.GetComponent()));
     DamageEnemy(Target);
     if (HitSound) UGameplayStatics::PlaySoundAtLocation(this,HitSound,Hit.ImpactPoint,.35f);
+}
+void ABeachProjectile::EnableAirFlight()
+{
+    if (!data.IsValid()) return;
+    const float TracerSpeed=data->config->AirFlightSpeed;
+    Movement->MaxSpeed=TracerSpeed;
+    Movement->SetVelocityInLocalSpace(FVector(TracerSpeed,0,0));
 }
 void ABeachProjectile::PlaceImpact(const FHitResult& Hit)
 {
@@ -1162,7 +1253,7 @@ void ABeachGameMode::TickDemo()
         {
             const FVector Aim=CrashObservation->GetAimLocation();
             const FRotator Delta=((Aim-Turret->Camera->GetComponentLocation()).Rotation()-Turret->Camera->GetComponentRotation()).GetNormalized();
-            Turret->AimInput(FVector2D(FMath::Clamp(Delta.Yaw,-3.f,3.f)/Turret->Sensitivity,FMath::Clamp(Delta.Pitch,-3.f,3.f)/Turret->Sensitivity));
+            Turret->AimInput(FVector2D(FMath::Clamp(Delta.Yaw,-3.f,3.f)/Turret->GetSensitivity(),FMath::Clamp(Delta.Pitch,-3.f,3.f)/Turret->GetSensitivity()));
             Turret->Camera->SetFieldOfView(42.f);
             const float Elapsed=GetWorld()->GetTimeSeconds()-CrashObservedAt;
             const float CaptureTime=CrashScreenshots==0?.15f:.85f;
@@ -1200,7 +1291,7 @@ void ABeachGameMode::TickDemo()
         Aim=Target->GetAirHitAimLocation(Zone);
     }
     const FRotator Delta=((Aim-Turret->Camera->GetComponentLocation()).Rotation()-Turret->Camera->GetComponentRotation()).GetNormalized();
-    Turret->AimInput(FVector2D(FMath::Clamp(Delta.Yaw,-3.f,3.f)/Turret->Sensitivity,FMath::Clamp(Delta.Pitch,-3.f,3.f)/Turret->Sensitivity));
+    Turret->AimInput(FVector2D(FMath::Clamp(Delta.Yaw,-3.f,3.f)/Turret->GetSensitivity(),FMath::Clamp(Delta.Pitch,-3.f,3.f)/Turret->GetSensitivity()));
     if (bMountCombatCheck && ObservedMount.IsValid())
     {
         if (ObservedMount->data.IsValid() && ObservedMount->data->GetHp()<=0) ObservedMount.Reset();
@@ -1609,8 +1700,6 @@ void ABeachHUD::DrawHUD()
         DrawText(TEXT("PRESS R TO REDEPLOY"),Dark,X-117,Y+53,GEngine->GetSmallFont(),1.3);
     }
 }
-
-
 
 
 

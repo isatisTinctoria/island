@@ -4,6 +4,8 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Config/BeachConfig.h"
 #include "Data/BeachEnemyDataHandler.h"
+#include "Data/BeachProjectileDataHandler.h"
+#include "Data/BeachTurretDataHandler.h"
 #include "Events/BeachEventHub.h"
 #include "BeachDataSubsystem.generated.h"
 
@@ -37,6 +39,16 @@ public:
         return EnemyHandler.Get();
     }
 
+    TBeachProjectileDataHandler* GetProjectileDataHandler() const
+    {
+        return ProjectileHandler.Get();
+    }
+
+    TBeachTurretDataHandler* GetTurretDataHandler() const
+    {
+        return TurretHandler.Get();
+    }
+
     const FBeachConfig* FindConfig(FName ConfigId) const;
 
     int32 NumConfigs() const
@@ -50,5 +62,7 @@ private:
     TArray<TUniquePtr<FBeachConfig>> Configs;
     TUniquePtr<FBeachEventHub> EventHub;
     TUniquePtr<TBeachEnemyDataHandler> EnemyHandler;
+    TUniquePtr<TBeachProjectileDataHandler> ProjectileHandler;
+    TUniquePtr<TBeachTurretDataHandler> TurretHandler;
     bool bReady = false;
 };

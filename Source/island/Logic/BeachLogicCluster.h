@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "Data/BeachEnemyData.h"
+#include "Data/BeachProjectileData.h"
 #include "Storage/BeachStorageManager.h"
 #include "BeachLogicCluster.generated.h"
 
@@ -47,6 +48,12 @@ public:
      * such as rewards and wave progression will be attached here.
      */
     bool ApplyEnemyDamage(TBeachEnemyData& EnemyData, float Damage);
+
+    /**
+     * Resolves damage from one player projectile against one enemy data.
+     * Returns true only when damage actually changed the target.
+     */
+    bool ApplyProjectileDamage(TBeachProjectileData& ProjectileData, TBeachEnemyData& EnemyData);
 
 private:
     TWeakObjectPtr<UBeachDataSubsystem> DataSubsystem;

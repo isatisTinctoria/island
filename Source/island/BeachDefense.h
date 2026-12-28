@@ -10,6 +10,8 @@
 #include "Blueprint/UserWidget.h"
 #include "BeachCampaign.h"
 #include "Data/BeachEnemyData.h"
+#include "Data/BeachProjectileData.h"
+#include "Data/BeachTurretData.h"
 #include "BeachDefense.generated.h"
 
 class UCameraComponent;
@@ -28,6 +30,7 @@ class ISLAND_API ABeachTurret : public APawn
     GENERATED_BODY()
 public:
     ABeachTurret();
+    TUniquePtr<TBeachTurretData> data;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> YawPivot;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> PitchPivot;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UCameraComponent> Camera;
@@ -41,8 +44,6 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<UInputAction> RestartAction;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class ABeachProjectile> ProjectileClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<class USoundBase> FireSound;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite) float Sensitivity = 0.55f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite) float FireInterval = 0.16f;
     UFUNCTION(BlueprintCallable) void ApplyAim(FVector2D MouseDelta);
     UFUNCTION(BlueprintCallable) bool CanFire() const;
     UFUNCTION(BlueprintCallable) FVector CalculateAimPoint() const;
@@ -50,8 +51,11 @@ public:
     UFUNCTION(BlueprintCallable) void ShowMuzzleFlash();
     UFUNCTION(BlueprintCallable, BlueprintImplementableEvent) void AimInput(FVector2D MouseDelta);
     UFUNCTION(BlueprintCallable, BlueprintImplementableEvent) void FireInput();
+    void SetSensitivity(float InSensitivity);
+    float GetSensitivity() const;
 protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     virtual void Tick(float DeltaSeconds) override;
 private:
@@ -67,9 +71,7 @@ private:
     void UseFire();
     void UseBirds();
     void UseSupply(EBeachSupply Supply);
-    float NextShot = 0;
     float FlashUntil = 0;
-    bool bZoom = false;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> FlashMesh;
 };
 
@@ -79,22 +81,23 @@ class ISLAND_API ABeachProjectile : public AActor
     GENERATED_BODY()
 public:
     ABeachProjectile();
+    TUniquePtr<TBeachProjectileData> data;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USphereComponent> Collision;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> Tracer;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UProjectileMovementComponent> Movement;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<UMaterialInterface> ImpactMaterial;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TObjectPtr<class USoundBase> HitSound;
-    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) float Damage = 34;
     UFUNCTION(BlueprintCallable) bool DamageEnemy(AActor* Target);
     void ResolveAirHit(AActor* Target,const FHitResult& Hit);
+    void EnableAirFlight();
     UFUNCTION(BlueprintCallable) void PlaceImpact(const FHitResult& Hit);
     UFUNCTION(BlueprintCallable) void FinishImpact();
     UFUNCTION(BlueprintImplementableEvent) void ResolveHit(AActor* Target, const FHitResult& Hit);
 protected:
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 private:
     UFUNCTION() void OnHit(UPrimitiveComponent* Component, AActor* Other, UPrimitiveComponent* OtherComponent, FVector Impulse, const FHitResult& Hit);
-    bool bResolved = false;
 };
 
 UCLASS(Blueprintable)
@@ -312,7 +315,6 @@ private:
     float HitTargetHealth = 0.f;
     bool bLastHitKilled = false;
 };
-
 
 
 

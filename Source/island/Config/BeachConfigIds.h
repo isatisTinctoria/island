@@ -1,0 +1,9 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+namespace BeachConfigIds
+{
+    inline const FName TurretPlayer(TEXT("Turret.Player"));
+    inline const FName ProjectilePlayerCannon(TEXT("Projectile.PlayerCannon"));
+}

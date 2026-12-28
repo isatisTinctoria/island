@@ -1,6 +1,8 @@
 #include "System/BeachDataSubsystem.h"
 
 #include "Config/BeachEnemyConfig.h"
+#include "Config/BeachProjectileConfig.h"
+#include "Config/BeachTurretConfig.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBeachDataSubsystem, Log, All);
 
@@ -9,6 +11,8 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     Super::Initialize(Collection);
 
     bReady = false;
+    TurretHandler.Reset();
+    ProjectileHandler.Reset();
     EnemyHandler.Reset();
     if (EventHub.IsValid())
     {
@@ -19,6 +23,8 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
     EventHub = MakeUnique<FBeachEventHub>();
     EnemyHandler = MakeUnique<TBeachEnemyDataHandler>();
+    ProjectileHandler = MakeUnique<TBeachProjectileDataHandler>();
+    TurretHandler = MakeUnique<TBeachTurretDataHandler>();
 
     TArray<TUniquePtr<FBeachEnemyConfig>> EnemyConfigObjects = FBeachEnemyConfig::CreateDefaultConfigs();
     TArray<const FBeachEnemyConfig*> EnemyConfigPointers;
@@ -30,10 +36,25 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(EnemyConfig)));
     }
 
-    if (!EnemyHandler->Initialize(EnemyConfigPointers, EventHub.Get()))
-    {
-        UE_LOG(LogBeachDataSubsystem, Error, TEXT("Failed to initialize enemy config handler."));
+    TUniquePtr<FBeachProjectileConfig> ProjectileConfigObject = FBeachProjectileConfig::CreateDefaultConfig();
+    const FBeachProjectileConfig* ProjectileConfigPointer = ProjectileConfigObject.Get();
+    TUniquePtr<FBeachTurretConfig> TurretConfigObject = FBeachTurretConfig::CreateDefaultConfig(ProjectileConfigPointer);
+    const FBeachTurretConfig* TurretConfigPointer = TurretConfigObject.Get();
 
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(ProjectileConfigObject)));
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(TurretConfigObject)));
+
+    const TArray<const FBeachProjectileConfig*> ProjectileConfigPointers{ProjectileConfigPointer};
+    const TArray<const FBeachTurretConfig*> TurretConfigPointers{TurretConfigPointer};
+
+    if (!EnemyHandler->Initialize(EnemyConfigPointers, EventHub.Get())
+        || !ProjectileHandler->Initialize(ProjectileConfigPointers, EventHub.Get())
+        || !TurretHandler->Initialize(TurretConfigPointers, EventHub.Get()))
+    {
+        UE_LOG(LogBeachDataSubsystem, Error, TEXT("Failed to initialize data handlers."));
+
+        TurretHandler.Reset();
+        ProjectileHandler.Reset();
         EnemyHandler.Reset();
         EventHub.Reset();
         Configs.Reset();
@@ -44,9 +65,11 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     UE_LOG(
         LogBeachDataSubsystem,
         Display,
-        TEXT("BEACH_DATA_READY configs=%d enemyConfigs=%d"),
+        TEXT("BEACH_DATA_READY configs=%d enemyConfigs=%d turretConfigs=%d projectileConfigs=%d"),
         Configs.Num(),
-        EnemyHandler->NumConfigs());
+        EnemyHandler->NumConfigs(),
+        TurretHandler->NumConfigs(),
+        ProjectileHandler->NumConfigs());
 }
 
 void UBeachDataSubsystem::Deinitialize()
@@ -55,6 +78,8 @@ void UBeachDataSubsystem::Deinitialize()
 
     // Release dependents first. Config objects are the final native resources
     // to go away, after both handlers and the event hub.
+    TurretHandler.Reset();
+    ProjectileHandler.Reset();
     EnemyHandler.Reset();
     if (EventHub.IsValid())
     {

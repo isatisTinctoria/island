@@ -1,8 +1,8 @@
 # 海岛防御架构现状
 
-当前分支 `dev-0.1.0` 已完成“基础框架 + 敌人迁移试点 + 数据缓存与存储基础层”。
-炮台、炮弹、波次推进、经济、序章和大部分 UI 仍在旧代码中运行，后续按纵向
-切片继续迁移。
+当前分支 `dev-0.1.0` 已完成“基础框架 + 数据缓存与存储基础层 + 敌人/炮台/炮弹
+数据迁移”。波次推进、经济、玩家存档、序章和大部分 UI 仍在旧代码中运行。
+按约定暂不迁移玩家存档，后续先继续完成关卡内玩法重构。
 
 ## 分层
 
@@ -26,13 +26,20 @@
 ```text
 Source/island/Config/
     BeachConfig.h                 不可变配置基类
+    BeachConfigIds.h              核心配置 ID
     BeachEnemyConfig.h/.cpp       五类敌人的不可变配置
+    BeachProjectileConfig.h/.cpp  炮弹伤害/飞行速度/寿命配置
+    BeachTurretConfig.h/.cpp      炮台射速/视野/俯仰/灵敏度配置
 Source/island/Data/
     BeachCacheData.h/.cpp          variant 缓存值与强类型读写
     BeachData.h                    TBeachData<TConfig> 生命周期
     BeachDataHandler.h             TBeachDataHandler<TData>
     BeachEnemyData.h               具体敌人 Data
     BeachEnemyDataHandler.h        敌人 Data 处理器别名
+    BeachTurretData.h              炮台冷却/缩放/灵敏度运行时状态
+    BeachTurretDataHandler.h       炮台 Data 处理器别名
+    BeachProjectileData.h          炮弹伤害/已结算运行时状态
+    BeachProjectileDataHandler.h   炮弹 Data 处理器别名
 Source/island/Events/
     BeachEventHub.h                强类型事件中心
 Source/island/Logic/
@@ -53,6 +60,9 @@ Source/island/Tests/
   GameInstance 会话内不销毁、不重载。
 - 旧的 `FBeachEnemySpec` 运行时静态表已删除；敌人数值、金币奖励、图鉴和
   图标生成改用 `FBeachEnemyConfig`。
+- `FBeachTurretConfig` 通过不可变指针引用 `FBeachProjectileConfig`；炮台
+  射速、开镜 FOV、缩放灵敏度倍率、地面/空中俯仰限位和辅助瞄准半径均来自
+  配置。`ProjectileClass`、网格、材质和声音仍是 Object 的表现层引用。
 
 ## Data 与 Cache
 
@@ -100,6 +110,16 @@ OnDestroy()
 通过 private 字段与只读 getter 暴露。写入通过 `ApplyDamage`、
 `ConfigureRuntimeStats`、`MarkResolved` 等命令方法完成。
 
+当前已迁移的具体 Data：
+
+- `TBeachEnemyData`：`hp/maxHp/runtimeSpeed/contactDamage/bDead/bResolved`。
+- `TBeachTurretData`：灵敏度、冷却时间、是否开镜；提供瞄准增量计算，组件
+  旋转与相机 FOV 的应用仍由 `ABeachTurret` 完成。
+- `TBeachProjectileData`：本次伤害（可被倍率缩放）和 `bResolved`。正常
+  速度/空战速度/寿命由 `FBeachProjectileConfig` 读取。
+
+三者当前都没有持久化字段，`ToCacheData()` 返回空缓存；`UpdateValue()` 为空。
+
 ## FBeachCacheData
 
 缓存值使用封闭的 `std::variant`：
@@ -139,6 +159,9 @@ MakeUnique<TData>()
 - `ReloadData` 走 Data 的公共入口；`DestroyData` 调 `OnDestroy()` 后释放并
   回收 GUID。
 - Handler 不拥有 Config，也不拥有实体 Data。实体 Data 由对应 Actor 持有。
+- `UBeachDataSubsystem` 初始化 7 个 Config：5 个敌人、1 个炮弹、1 个炮台，
+  并提供对应的 `GetEnemyDataHandler`、`GetProjectileDataHandler`、
+  `GetTurretDataHandler`。
 
 ## 存储管理器
 
@@ -170,6 +193,10 @@ MakeUnique<TData>()
   命中反馈。HUD 在 `EndPlay` 退订。
 - `UBeachLogicCluster::ApplyEnemyDamage` 是伤害逻辑入口；未初始化时不再写入
   Data，`ABeachEnemy::ReduceHealth` 仅在该入口不可用时回退直接调用 Data。
+- `UBeachLogicCluster::ApplyProjectileDamage` 统一处理炮弹命中敌人的伤害
+  写入。`ABeachProjectile::DamageEnemy` 不再直接调用 `UGameplayStatics::ApplyDamage`
+  或修改敌人生命；命中仍由 `BP_Projectile` 的 `ResolveHit -> DamageEnemy`
+  旧接口驱动，因此现有蓝图资产无需重生成。
 - `UBeachStatusWidget` 和 `UBeachIntroWidget` 仍在 Tick 中拉取旧状态。
 - 逻辑事件（敌人击杀、波次、结算）尚未实现。
 
@@ -181,13 +208,15 @@ MakeUnique<TData>()
 - variant Cache、Data 生命周期与公共/受保护边界、稳定 GUID、Handler 适配。
 - StorageManager 的帧内收集、帧末内存提交、删除和显式落盘接口及测试。
 - 敌人 Data 迁入 Actor；HUD 命中反馈事件化；奖励与图鉴读取新 Config。
+- 炮台/炮弹 Config 与私有状态 Data 已接入；冷却、缩放、瞄准角度与伤害
+  倍率均通过 Data 处理；命中伤害经过 LogicCluster。
 
 待办：
 
-- 用 `FBeachCacheData` + `FBeachStorageManager` 替换 `USaveGame` 的直接保存
-  路径，先迁玩家档案（PlayerData/PlayerConfig）。
+- 玩家存档与资源模块保持旧实现，暂不迁移；等配置/数据/逻辑链路齐全后再做。
 - 将 `ResolveWaveEnemy` 的奖励、基地扣血、击杀计数和波次推进迁入 Logic。
-- 迁移炮台/炮弹 Config、Data 与命中流程；实现逻辑事件。
+- 实现高层逻辑事件（敌人击杀、波次、结算），继续把命中的跨模块后果迁入
+  Logic；清理 `ReduceHealth` 的开发期直写回退。
 - HUD/Widget 全事件化，减少每帧全量刷新。
 - 迁移波次/经济/序章，最后统一处理蓝图资产中的旧命名。
 
@@ -195,8 +224,8 @@ MakeUnique<TData>()
 
 - 构建：`Build.bat islandEditor Win64 Development -Project=... -WaitMutex -FromMsBuild -NoHotReloadFromIDE -NoLiveCoding`。
 - 自动化：`UnrealEditor-Cmd.exe island.uproject -unattended -nullrhi -NoLoadStartupPackages -ExecCmds="Automation RunTests Beach.Framework" -testexit="Automation Test Queue Empty"`。
-- 当前框架测试 5 项：CacheData、DataLifecycle、EnemyDataEvent、
+- 当前框架测试 6 项：CacheData、CombatData、DataLifecycle、EnemyDataEvent、
   EnemyDataResolution、StorageManager。
-- 本轮 Cache/Storage 基础层重构后，5 项自动化测试全部通过；`-BeachDemo`
-  全战役冒烟再次跑通 `victory=1 kills=83 health=100`，五类敌人均被击杀，
-  无缺失 Data 或运行时错误。
+- 炮台/炮弹迁移后 6 项自动化测试全部通过；`-BeachDemo` 全战役冒烟再次跑通
+  `victory=1 kills=83 health=100`，五类敌人均被击杀，无炮台/炮弹 Data 缺失、
+  无运行时错误。

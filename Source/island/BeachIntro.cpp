@@ -273,7 +273,7 @@ void ABeachIntroDirector::Initialize(ABeachGameMode* InMode, ABeachTurret* InTur
     if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance()))
     {
         Username=Session->Username;
-        Turret->Sensitivity=Session->AimSensitivity;
+        Turret->SetSensitivity(Session->AimSensitivity);
     }
     if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance()); Session && Session->bReturnToMenu && !Session->Username.IsEmpty())
     {
@@ -752,13 +752,13 @@ void ABeachIntroDirector::UpdateEpilogue()
 void ABeachIntroDirector::SetSensitivity(float Value)
 {
     const float S=FMath::Clamp(Value,.18f,1.2f);
-    if (Turret) Turret->Sensitivity=S;
+    if (Turret) Turret->SetSensitivity(S);
     if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance())) Session->AimSensitivity=S;
 }
 
 float ABeachIntroDirector::GetSensitivity() const
 {
-    return Turret?Turret->Sensitivity:.55f;
+    return Turret?Turret->GetSensitivity():.55f;
 }
 
 void ABeachIntroDirector::CaptureTestFrame(const TCHAR* FileName)
@@ -1202,7 +1202,6 @@ int32 UBeachRadarWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo
     FSlateDrawElement::MakeLines(DrawElements,Layer+7,Geometry.ToPaintGeometry(),TArray<FVector2D>{Center+Aim*6,Center+Aim*16},ESlateDrawEffect::None,FLinearColor(.4f,1,.6f,1),true,2);
     return Layer+7;
 }
-
 
 
 

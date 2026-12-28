@@ -3,9 +3,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Config/BeachEnemyConfig.h"
+#include "Config/BeachConfigIds.h"
+#include "Config/BeachProjectileConfig.h"
+#include "Config/BeachTurretConfig.h"
 #include "Data/BeachCacheData.h"
 #include "Data/BeachDataHandler.h"
 #include "Data/BeachEnemyDataHandler.h"
+#include "Data/BeachProjectileDataHandler.h"
+#include "Data/BeachTurretDataHandler.h"
 #include "Events/BeachEventHub.h"
 #include "Misc/AutomationTest.h"
 #include "Storage/BeachStorageManager.h"
@@ -449,6 +454,61 @@ bool FBeachStorageManagerTest::RunTest(const FString& Parameters)
 
     Manager.Shutdown();
     TestFalse(TEXT("Manager can be shut down"), Manager.IsInitialized());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachCombatDataTest,
+    "Beach.Framework.CombatData",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachCombatDataTest::RunTest(const FString& Parameters)
+{
+    TUniquePtr<FBeachProjectileConfig> ProjectileConfigObject = FBeachProjectileConfig::CreateDefaultConfig();
+    TUniquePtr<FBeachTurretConfig> TurretConfigObject = FBeachTurretConfig::CreateDefaultConfig(ProjectileConfigObject.Get());
+    TestTrue(TEXT("Turret config references projectile config"), TurretConfigObject->ProjectileConfig == ProjectileConfigObject.Get());
+    TestTrue(TEXT("Projectile pointer is const config only"), std::is_const_v<std::remove_pointer_t<decltype(FBeachTurretConfig::ProjectileConfig)>>);
+
+    TBeachProjectileDataHandler ProjectileHandler;
+    const TArray<const FBeachProjectileConfig*> ProjectileConfigs{ProjectileConfigObject.Get()};
+    TestTrue(TEXT("Projectile handler initializes"), ProjectileHandler.Initialize(ProjectileConfigs));
+    TUniquePtr<TBeachProjectileData> Projectile = ProjectileHandler.CreateData(BeachConfigIds::ProjectilePlayerCannon);
+    TestTrue(TEXT("Projectile data is created"), Projectile.IsValid());
+    TestTrue(TEXT("Projectile base damage is loaded"), FMath::IsNearlyEqual(Projectile->GetDamage(), 34.f));
+    TestFalse(TEXT("New projectile is unresolved"), Projectile->IsResolved());
+    Projectile->ScaleDamage(1.5f);
+    TestTrue(TEXT("Damage multiplier is applied in Data"), FMath::IsNearlyEqual(Projectile->GetDamage(), 51.f));
+    Projectile->MarkResolved();
+    TestTrue(TEXT("Projectile resolution is stored in Data"), Projectile->IsResolved());
+    TestTrue(TEXT("Projectile cache export is empty"), Projectile->ToCacheData().isEmpty());
+    ProjectileHandler.DestroyData(Projectile);
+    TestFalse(TEXT("Projectile data is released"), Projectile.IsValid());
+
+    TBeachTurretDataHandler TurretHandler;
+    const TArray<const FBeachTurretConfig*> TurretConfigs{TurretConfigObject.Get()};
+    TestTrue(TEXT("Turret handler initializes"), TurretHandler.Initialize(TurretConfigs));
+    TUniquePtr<TBeachTurretData> Turret = TurretHandler.CreateData(BeachConfigIds::TurretPlayer);
+    TestTrue(TEXT("Turret data is created"), Turret.IsValid());
+    TestTrue(TEXT("Default sensitivity comes from config"), FMath::IsNearlyEqual(Turret->GetSensitivity(), 0.55f));
+    TestTrue(TEXT("Initial shot is ready"), Turret->IsShotReady(0.f));
+    Turret->NotifyShot(10.f, 1.f);
+    TestFalse(TEXT("Shot cooldown blocks immediate fire"), Turret->IsShotReady(10.1f));
+    TestTrue(TEXT("Shot cooldown expires"), Turret->IsShotReady(10.2f));
+
+    Turret->SetSensitivity(0.9f);
+    Turret->SetZoom(true);
+    const FVector2D ZoomedGroundAim = Turret->ApplyAimDelta(FVector2D(1000.f, 1000.f), 80.f, 25.f, false);
+    TestTrue(TEXT("Ground yaw limit is enforced"), FMath::IsNearlyEqual(ZoomedGroundAim.X, 85.f));
+    TestTrue(TEXT("Ground pitch limit is enforced"), FMath::IsNearlyEqual(ZoomedGroundAim.Y, 30.f));
+    Turret->SetZoom(false);
+    Turret->SetSensitivity(5.f);
+    TestTrue(TEXT("Sensitivity upper bound is enforced"), FMath::IsNearlyEqual(Turret->GetSensitivity(), 1.2f));
+    const FVector2D AirAim = Turret->ApplyAimDelta(FVector2D(0.f, 100.f), 0.f, 70.f, true);
+    TestTrue(TEXT("Air pitch limit is enforced"), FMath::IsNearlyEqual(AirAim.Y, 75.f));
+
+    TestTrue(TEXT("Turret cache export is empty"), Turret->ToCacheData().isEmpty());
+    TurretHandler.DestroyData(Turret);
+    TestFalse(TEXT("Turret data is released"), Turret.IsValid());
     return true;
 }
 
