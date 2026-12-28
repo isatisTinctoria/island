@@ -20,6 +20,19 @@ class ABeachEnemy;
 class ABeachGameMode;
 class UBeachDataSubsystem;
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(FBeachEnemySpawnRequestedEvent, FGuid RequestId, EBeachEnemyKind Kind);
+
+struct FBeachPendingEnemySpawn
+{
+    EBeachEnemyKind Kind = EBeachEnemyKind::Soldier;
+    float HealthScale = 1.f;
+    float SpeedScale = 1.f;
+    float DamageScale = 1.f;
+    float SpawnInterval = 1.f;
+    float RequestedAt = 0.f;
+    bool bReplacement = false;
+};
+
 /**
  * Single orchestration entry for cross-module gameplay logic.
  *
@@ -82,6 +95,9 @@ public:
 
     /** Creates and scales one enemy Data object; presentation receives only the weak handle. */
     TBeachDataHandle<const TBeachEnemyData> CreateEnemyData(EBeachEnemyKind Kind, float HealthScale, float SpeedScale, float DamageScale);
+    /** Presentation calls this after choosing a world transform for a SpawnRequested event. */
+    TBeachDataHandle<const TBeachEnemyData> CreateEnemyDataForRequest(const FGuid& RequestId);
+    void RejectEnemySpawnRequest(const FGuid& RequestId);
 
     /**
      * Removes a terminal enemy from the roster, applies rewards or base damage,
@@ -89,9 +105,8 @@ public:
      */
     void ResolveWaveEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData, bool bKilled);
     void ReportLostEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData);
-    bool RecoverGroundEnemy(ABeachEnemy* Enemy, int32 Attempt);
     bool IsEnemyLive(const ABeachEnemy* Enemy) const;
-    void UpdateWaves();
+    void UpdateWaves(float Now);
     void EndMatchResult(bool bWon);
     void ApplyWebDebuff(float Now);
     void UseSupply(EBeachSupply Supply, float Now);
@@ -99,28 +114,8 @@ public:
     float GetFireIntervalScale(float Now) const;
     float GetRoundDamageScale(float Now) const;
 
-#if !UE_BUILD_SHIPPING
-    bool IsWaveRecoveryTest() const
-    {
-        return bWaveRecoveryTest;
-    }
-
-    TWeakObjectPtr<ABeachEnemy> GetRecoveryTestAnt() const
-    {
-        return RecoveryTestAnt;
-    }
-#endif
-
 private:
     EBeachEnemyKind ChooseEnemyKind(const FBeachWaveConfig& WaveConfig, int32 SpawnOffset) const;
-    bool FindGroundSpawn(
-        const APawn* Pawn,
-        float ForwardDistance,
-        float Lateral,
-        float Radius,
-        float HalfHeight,
-        const AActor* Ignore,
-        FVector& Result) const;
     void RefreshLiveEnemies();
     void StartNextSegment();
     void SetSupplyMessage(const FString& Text, float Now);
@@ -144,14 +139,11 @@ private:
     TMap<FGuid, EBeachEnemyKind> LiveEnemies;
     TArray<EBeachEnemyKind> RequeuedKinds;
     float NextSpawnTime = 0.f;
-    int32 SpawnIndex = 0;
     int32 WaveSpawnCursor = 0;
+    TMap<FGuid, FBeachPendingEnemySpawn> PendingSpawnRequests;
     bool bInitialized = false;
 
-#if !UE_BUILD_SHIPPING
-    bool bWaveRecoveryTest = false;
-    bool bDisplacedTestAnt = false;
-    bool bLostTestAnt = false;
-    TWeakObjectPtr<ABeachEnemy> RecoveryTestAnt;
-#endif
+public:
+    /** Zero-ownership request fact. Presentation computes the world transform and then calls CreateEnemyDataForRequest. */
+    mutable FBeachEnemySpawnRequestedEvent OnEnemySpawnRequestedEvent;
 };

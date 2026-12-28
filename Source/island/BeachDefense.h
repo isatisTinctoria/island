@@ -262,6 +262,10 @@ private:
     UPROPERTY() TObjectPtr<UBeachPauseWidget> PauseWidget;
     void SyncSupplyMirrors();
     void ApplyCombatStartPresentation();
+    void HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyKind Kind);
+    bool FindGroundSpawn(const APawn* Pawn,float ForwardDistance,float Lateral,float Radius,float HalfHeight,const AActor* Ignore,FVector& Result) const;
+    FDelegateHandle EnemySpawnRequestedHandle;
+    int32 PresentationSpawnIndex=0;
     float CombatStartTime = 0;
     UPROPERTY() TObjectPtr<class ABeachIntroDirector> IntroDirector;
     void InitializeIntro();
@@ -272,6 +276,10 @@ private:
     void TickDemo();
     bool bMountCombatCheck = false;
     bool bAirZoneTest = false;
+    bool bWaveRecoveryTest = false;
+    bool bDisplacedTestAnt = false;
+    bool bLostTestAnt = false;
+    TWeakObjectPtr<ABeachEnemy> RecoveryTestAnt;
     TWeakObjectPtr<ABeachEnemy> CrashObservation;
     float CrashObservedAt=0;
     int32 CrashScreenshots=0;

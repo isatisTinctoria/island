@@ -882,6 +882,7 @@ void ABeachGameMode::BeginPlay()
 {
     Super::BeginPlay();
 #if !UE_BUILD_SHIPPING
+    bWaveRecoveryTest=FParse::Param(FCommandLine::Get(),TEXT("BeachWaveRecoveryTest"));
     bAirZoneTest=FParse::Param(FCommandLine::Get(),TEXT("BeachAirZoneTest"));
     bMountCombatCheck=FParse::Param(FCommandLine::Get(),TEXT("BeachMountCombatCheck"));
     bMountPreview=FParse::Param(FCommandLine::Get(),TEXT("BeachMountPreview"));
@@ -898,6 +899,8 @@ void ABeachGameMode::BeginPlay()
             if (LogicCluster)
             {
                 LogicCluster->Initialize(DataSubsystem);
+                if (LogicCluster->IsInitialized())
+                    EnemySpawnRequestedHandle=LogicCluster->OnEnemySpawnRequestedEvent.AddUObject(this,&ABeachGameMode::HandleEnemySpawnRequestedEvent);
             }
         }
     }
@@ -907,6 +910,8 @@ void ABeachGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (LogicCluster)
     {
+        LogicCluster->OnEnemySpawnRequestedEvent.Remove(EnemySpawnRequestedHandle);
+        EnemySpawnRequestedHandle.Reset();
         LogicCluster->Shutdown();
         LogicCluster = nullptr;
     }
@@ -1200,7 +1205,7 @@ void ABeachGameMode::TickDemo()
     for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
     {
         if (!It->data.IsValid() || It->data->GetHp()<=0) continue;
-        if (LogicCluster && LogicCluster->IsWaveRecoveryTest() && LogicCluster->GetRecoveryTestAnt().Get()==*It && FVector::Dist2D(It->GetActorLocation(),Turret->GetActorLocation())>4500) continue;
+        if (bWaveRecoveryTest && RecoveryTestAnt.Get()==*It && FVector::Dist2D(It->GetActorLocation(),Turret->GetActorLocation())>4500) continue;
         const double Dist=FVector::DistSquared(It->GetActorLocation(),Turret->GetActorLocation());
         if (Dist<Closest) { Closest=Dist; Target=*It; }
     }
@@ -1245,7 +1250,118 @@ void ABeachGameMode::TickDemo()
 #endif
 void ABeachGameMode::UpdateWaves()
 {
-    if (LogicCluster) LogicCluster->UpdateWaves();
+    if (LogicCluster) LogicCluster->UpdateWaves(GetWorld()->GetTimeSeconds());
+}
+void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyKind Kind)
+{
+    if (!LogicCluster || !LogicCluster->IsInitialized()) return;
+    if (!IsCombatActive()) { LogicCluster->RejectEnemySpawnRequest(RequestId); return; }
+    APawn* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
+    const TBeachCampaignData* Campaign=LogicCluster->GetCampaignData();
+    const FBeachWaveConfig* WaveConfig=Campaign?Campaign->GetWaveConfig():nullptr;
+    if (!Pawn || !Campaign || !Campaign->config || !WaveConfig)
+    {
+        LogicCluster->RejectEnemySpawnRequest(RequestId);
+        return;
+    }
+    const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
+    const bool bAirCombat=Campaign->IsAirCombat();
+    const bool Mounted=Kind==EBeachEnemyKind::Ant || Kind==EBeachEnemyKind::Spider || Kind==EBeachEnemyKind::Dragonfly;
+    const float HalfHeight=Mounted?Rules.MountedSpawnHalfHeight:Rules.InfantrySpawnHalfHeight;
+    const float Radius=Mounted?Rules.MountedSpawnRadius:Rules.InfantrySpawnRadius;
+    if (Rules.LaneOffsets.IsEmpty()) { LogicCluster->RejectEnemySpawnRequest(RequestId); return; }
+    const float LaneOffset=Rules.LaneOffsets[PresentationSpawnIndex%Rules.LaneOffsets.Num()];
+    const float GroundLaneScale=Mounted?Rules.MountedLaneScale:1.f;
+    const float LaneScale=WaveConfig->LaneScale*(bAirCombat?1.f:GroundLaneScale);
+    const float Lateral=LaneOffset*LaneScale;
+    FVector Spawn=Pawn->GetActorLocation()+Pawn->GetActorForwardVector()*WaveConfig->SpawnDistance+Pawn->GetActorRightVector()*Lateral;
+    if (bAirCombat)
+    {
+        Spawn.Z+=WaveConfig->HeightOffset+((PresentationSpawnIndex%FMath::Max(1,Rules.AirHeightPatternSize))-1)*WaveConfig->HeightSpread;
+    }
+    else if (!FindGroundSpawn(Pawn,WaveConfig->SpawnDistance,Lateral,Radius,HalfHeight,nullptr,Spawn))
+    {
+        if (!FindGroundSpawn(Pawn,Rules.FallbackGroundDistance,Lateral,Radius,HalfHeight,nullptr,Spawn))
+        {
+            LogicCluster->RejectEnemySpawnRequest(RequestId);
+            return;
+        }
+    }
+    TSubclassOf<ABeachEnemy> Class=EnemyClass;
+    if (const auto* Variant=EnemyVariants.Find(Kind); Variant && *Variant) Class=*Variant;
+    const FTransform Transform((-Pawn->GetActorForwardVector()).Rotation(),Spawn);
+    ABeachEnemy* Enemy=GetWorld()->SpawnActorDeferred<ABeachEnemy>(Class,Transform,nullptr,nullptr,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+    if (!Enemy) { LogicCluster->RejectEnemySpawnRequest(RequestId); return; }
+    Enemy->ConfigureKind(Kind);
+    const TBeachDataHandle<const TBeachEnemyData> EnemyData=LogicCluster->CreateEnemyDataForRequest(RequestId);
+    if (!EnemyData.IsValid())
+    {
+        Enemy->Destroy();
+        LogicCluster->RejectEnemySpawnRequest(RequestId);
+        return;
+    }
+    Enemy->BindData(EnemyData);
+    ++PresentationSpawnIndex;
+    UGameplayStatics::FinishSpawningActor(Enemy,Transform);
+    if (!IsValid(Enemy) || Enemy->IsActorBeingDestroyed())
+    {
+        LogicCluster->ReportLostEnemy(EnemyData);
+        return;
+    }
+    UE_LOG(LogTemp,Display,TEXT("DEFENCE_SPAWN kind=%d station=%d air=%d pos=%s"),static_cast<int32>(Kind),Campaign->GetStage(),bAirCombat,*Enemy->GetActorLocation().ToString());
+#if !UE_BUILD_SHIPPING
+    if (bWaveRecoveryTest && Campaign->GetStage()==2 && !bAirCombat && Kind==EBeachEnemyKind::Ant)
+    {
+        if (!bDisplacedTestAnt)
+        {
+            bDisplacedTestAnt=true;
+            RecoveryTestAnt=Enemy;
+            Enemy->GetCharacterMovement()->StopMovementImmediately();
+            Enemy->GetCharacterMovement()->DisableMovement();
+            Enemy->SetActorLocation(Spawn+Pawn->GetActorRightVector()*6000,false,nullptr,ETeleportType::TeleportPhysics);
+            UE_LOG(LogTemp,Display,TEXT("WAVE_TEST_ANT_DISPLACED"));
+        }
+        else if (!bLostTestAnt)
+        {
+            bLostTestAnt=true;
+            UE_LOG(LogTemp,Display,TEXT("WAVE_TEST_ANT_DESTROYED_UNEXPECTEDLY"));
+            Enemy->Destroy();
+        }
+    }
+#endif
+}
+bool ABeachGameMode::FindGroundSpawn(const APawn* Pawn,float ForwardDistance,float Lateral,float Radius,float HalfHeight,const AActor* Ignore,FVector& Result) const
+{
+    const TBeachCampaignData* Campaign=GetCampaignData();
+    if (!Pawn || !Campaign || !Campaign->config) return false;
+    UWorld* World=GetWorld();
+    if (!World) return false;
+    const FVector Origin=Pawn->GetActorLocation();
+    const FVector Forward=Pawn->GetActorForwardVector();
+    const FVector Right=Pawn->GetActorRightVector();
+    const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
+    FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(SafeGroundSpawn),true,Pawn);
+    FCollisionQueryParams ClearanceQuery(SCENE_QUERY_STAT(SafeGroundClearance),false,Pawn);
+    if (Ignore) { GroundQuery.AddIgnoredActor(Ignore); ClearanceQuery.AddIgnoredActor(Ignore); }
+    const FCollisionObjectQueryParams GroundObjects(ECC_WorldStatic);
+    const FCollisionShape Capsule=FCollisionShape::MakeCapsule(Radius,HalfHeight);
+    for (const float DistanceOffset:Rules.SearchDistanceOffsets)
+    {
+        const float Distance=ForwardDistance+DistanceOffset;
+        if (Distance<Rules.SearchMinDistance || Distance>Rules.SearchMaxDistance) continue;
+        for (const float LaneOffset:Rules.SearchLateralOffsets)
+        {
+            FVector Candidate=Origin+Forward*Distance+Right*(Lateral+LaneOffset);
+            FHitResult Ground;
+            if (!World->LineTraceSingleByObjectType(Ground,Candidate+FVector(0,0,Rules.ProbeUp),Candidate-FVector(0,0,Rules.ProbeDown),GroundObjects,GroundQuery)) continue;
+            if (Ground.ImpactNormal.Z<Rules.MinGroundNormalZ || FMath::Abs(Ground.ImpactPoint.Z-Origin.Z)>Rules.MaxHeightFromOrigin) continue;
+            Candidate.Z=Ground.ImpactPoint.Z+HalfHeight+Rules.GroundClearance;
+            if (World->OverlapBlockingTestByChannel(Candidate,FQuat::Identity,ECC_Pawn,Capsule,ClearanceQuery)) continue;
+            Result=Candidate;
+            return true;
+        }
+    }
+    return false;
 }
 void ABeachGameMode::ReportEnemy(bool bKilled)
 {
@@ -1274,7 +1390,25 @@ void ABeachGameMode::ReportLostEnemy(ABeachEnemy* Enemy)
 }
 bool ABeachGameMode::RecoverGroundEnemy(ABeachEnemy* Enemy,int32 Attempt)
 {
-    return LogicCluster && LogicCluster->RecoverGroundEnemy(Enemy,Attempt);
+    if (!LogicCluster || !Enemy || !LogicCluster->IsEnemyLive(Enemy) || Enemy->IsResolved()) return false;
+    const TBeachCampaignData* Campaign=LogicCluster->GetCampaignData();
+    APawn* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
+    if (!Campaign || !Campaign->config || !Pawn) return false;
+    const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
+    const FVector Before=Enemy->GetActorLocation();
+    const float DesiredDistance=FMath::Max(Rules.RecoverMinDistance,Rules.RecoverBaseDistance-Rules.RecoverDistanceStep*Attempt);
+    const float Lane=FMath::Clamp(FVector::DotProduct(Before-Pawn->GetActorLocation(),Pawn->GetActorRightVector()),-Rules.RecoverLateralClamp,Rules.RecoverLateralClamp);
+    const auto* Capsule=Enemy->GetCapsuleComponent();
+    FVector Destination;
+    if (!FindGroundSpawn(Pawn,DesiredDistance,Lane,Capsule->GetScaledCapsuleRadius(),Capsule->GetScaledCapsuleHalfHeight(),Enemy,Destination)) return false;
+    auto* Movement=Enemy->GetCharacterMovement();
+    Movement->StopMovementImmediately();
+    Enemy->ConsumeMovementInputVector();
+    const FRotator Facing((Pawn->GetActorLocation()-Destination).Rotation());
+    Enemy->SetActorLocationAndRotation(Destination,FRotator(0,Facing.Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+    Movement->SetMovementMode(MOVE_Walking);
+    UE_LOG(LogTemp,Display,TEXT("WAVE_ENEMY_RECOVERED kind=%d attempt=%d from=%s to=%s"),static_cast<int32>(Enemy->Kind),Attempt,*Before.ToString(),*Destination.ToString());
+    return true;
 }
 void ABeachGameMode::EndMatchResult(bool bWon)
 {
