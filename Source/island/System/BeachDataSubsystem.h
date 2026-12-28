@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Config/BeachConfig.h"
+#include "Data/BeachCampaignDataHandler.h"
 #include "Data/BeachEnemyDataHandler.h"
 #include "Data/BeachProjectileDataHandler.h"
 #include "Data/BeachTurretDataHandler.h"
@@ -39,6 +40,11 @@ public:
         return EnemyHandler.Get();
     }
 
+    TBeachCampaignDataHandler* GetCampaignDataHandler() const
+    {
+        return CampaignHandler.Get();
+    }
+
     TBeachProjectileDataHandler* GetProjectileDataHandler() const
     {
         return ProjectileHandler.Get();
@@ -62,6 +68,7 @@ private:
     TArray<TUniquePtr<FBeachConfig>> Configs;
     TUniquePtr<FBeachEventHub> EventHub;
     TUniquePtr<TBeachEnemyDataHandler> EnemyHandler;
+    TUniquePtr<TBeachCampaignDataHandler> CampaignHandler;
     TUniquePtr<TBeachProjectileDataHandler> ProjectileHandler;
     TUniquePtr<TBeachTurretDataHandler> TurretHandler;
     bool bReady = false;

@@ -1,0 +1,181 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Config/BeachCampaignConfig.h"
+#include "Data/BeachData.h"
+
+/**
+ * Non-persistent runtime state for the current stage, waves, kills and hull.
+ * Only LogicCluster mutates it through the command methods below.
+ * No field is exported to cache because the whole run is recreated on reload.
+ */
+class TBeachCampaignData final : public TBeachData<FBeachCampaignConfig>
+{
+    using Base = TBeachData<FBeachCampaignConfig>;
+
+public:
+    float GetHealth() const { return health; }
+    float GetMaxHealth() const { return config ? config->MaxBaseHealth : 100.f; }
+    float GetNextWaveTime() const { return nextWaveTime; }
+    int32 GetKills() const { return kills; }
+    int32 GetWave() const { return wave; }
+    int32 GetTotalWaves() const { return totalWaves; }
+    int32 GetActiveEnemies() const { return activeEnemies; }
+    int32 GetRemaining() const { return remaining; }
+    int32 GetStage() const { return stage; }
+    bool IsAirCombat() const { return bAirCombat; }
+    bool IsCombatActive() const { return bCombatActive; }
+    bool IsFinished() const { return bFinished; }
+    bool IsVictory() const { return bVictory; }
+
+    void StartCombat(float Now)
+    {
+        bCombatActive = true;
+        nextWaveTime = Now + config->CombatStartDelay;
+    }
+
+    void BeginAirPhase(float Now)
+    {
+        bAirCombat = true;
+        wave = 0;
+        activeEnemies = 0;
+        remaining = 0;
+        totalWaves = stage == 1 ? config->FirstAirWaves : config->LaterAirWaves;
+        StartCombat(Now);
+    }
+
+    void EndCombat()
+    {
+        bCombatActive = false;
+    }
+
+    /**
+     * Advances from a cleared air phase into the landing stage. It does not
+     * start the next ground phase; GameMode calls BeginCombat after landing.
+     */
+    void AdvanceAfterAirPhase()
+    {
+        bAirCombat = false;
+        ++stage;
+        wave = 0;
+        activeEnemies = 0;
+        remaining = 0;
+        totalWaves = stage >= 3 ? config->FinalGroundWaves : config->InitialGroundWaves;
+        health = FMath::Min(config->MaxBaseHealth, health + config->AirPhaseRepair);
+        bCombatActive = false;
+        nextWaveTime = 0.f;
+    }
+
+    void StartNextWave(int32 EnemyCount)
+    {
+        ++wave;
+        remaining = FMath::Max(0, EnemyCount);
+    }
+
+    void SetEnemyCounts(int32 InActiveEnemies, int32 InRemaining)
+    {
+        activeEnemies = FMath::Max(0, InActiveEnemies);
+        remaining = FMath::Max(0, InRemaining);
+    }
+
+    void RegisterSpawnedEnemy()
+    {
+        activeEnemies = FMath::Max(0, activeEnemies + 1);
+        remaining = FMath::Max(0, remaining - 1);
+    }
+
+    void RegisterLostEnemy()
+    {
+        activeEnemies = FMath::Max(0, activeEnemies - 1);
+        ++remaining;
+    }
+
+    void Heal(float Amount)
+    {
+        health = FMath::Clamp(health + FMath::Max(0.f, Amount), 0.f, config->MaxBaseHealth);
+    }
+
+    void RecordResolvedEnemy(bool bKilled, float IncomingDamage)
+    {
+        if (bKilled)
+        {
+            ++kills;
+        }
+        else
+        {
+            health = FMath::Max(0.f, health - FMath::Max(0.f, IncomingDamage));
+        }
+    }
+
+    void ScheduleNextWave(float Now)
+    {
+        nextWaveTime = Now + config->WaveIntermissionDelay;
+    }
+
+    void MarkFinished(bool bWon)
+    {
+        bFinished = true;
+        bVictory = bWon;
+        bCombatActive = false;
+    }
+
+    void Initialize() override
+    {
+        Base::Initialize();
+    }
+
+    FBeachCacheData ToCacheData() override
+    {
+        cacheData.clear();
+        return Base::ToCacheData();
+    }
+
+    void OnDestroy() override
+    {
+        bCombatActive = false;
+        Base::OnDestroy();
+    }
+
+protected:
+    void ReloadDataByConfig() override
+    {
+        Base::ReloadDataByConfig();
+        check(config != nullptr);
+
+        health = config->MaxBaseHealth;
+        nextWaveTime = 0.f;
+        kills = 0;
+        wave = 0;
+        totalWaves = config->InitialGroundWaves;
+        activeEnemies = 0;
+        remaining = 0;
+        stage = 1;
+        bAirCombat = false;
+        bCombatActive = false;
+        bFinished = false;
+        bVictory = false;
+    }
+
+    void ReloadDataByData(const FBeachCacheData& InData) override
+    {
+        Base::ReloadDataByData(InData);
+    }
+
+    void UpdateValue() override
+    {
+    }
+
+private:
+    float health = 0.f;
+    float nextWaveTime = 0.f;
+    int32 kills = 0;
+    int32 wave = 0;
+    int32 totalWaves = 0;
+    int32 activeEnemies = 0;
+    int32 remaining = 0;
+    int32 stage = 1;
+    bool bAirCombat = false;
+    bool bCombatActive = false;
+    bool bFinished = false;
+    bool bVictory = false;
+};

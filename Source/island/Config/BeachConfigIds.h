@@ -6,4 +6,5 @@ namespace BeachConfigIds
 {
     inline const FName TurretPlayer(TEXT("Turret.Player"));
     inline const FName ProjectilePlayerCannon(TEXT("Projectile.PlayerCannon"));
+    inline const FName CampaignDefault(TEXT("Campaign.Default"));
 }

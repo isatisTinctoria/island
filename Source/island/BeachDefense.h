@@ -23,6 +23,7 @@ class UInputAction;
 class UInputMappingContext;
 class UMaterialInterface;
 class UBeachLogicCluster;
+class TBeachCampaignData;
 
 UCLASS(Blueprintable)
 class ISLAND_API ABeachTurret : public APawn
@@ -192,22 +193,23 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<UBeachPauseWidget> PauseWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class UBeachStatusWidget> StatusWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class ABeachIntroDirector> IntroDirectorClass;
-    UPROPERTY(BlueprintReadOnly) bool bCombatActive = false;
-    UPROPERTY(BlueprintReadOnly) bool bAirCombat = false;
-    UPROPERTY(BlueprintReadOnly) int32 Stage = 1;
     UPROPERTY(BlueprintReadOnly) bool bPausedByMenu = false;
     UPROPERTY(BlueprintReadOnly) float WebUntil = 0;
     UPROPERTY(BlueprintReadOnly) float FrenzyUntil = 0;
     UPROPERTY(BlueprintReadOnly) FString SupplyMessage;
-    UPROPERTY(BlueprintReadOnly) int32 Kills = 0;
-    UPROPERTY(BlueprintReadOnly) int32 Wave = 0;
-    UPROPERTY(BlueprintReadOnly) int32 ActiveEnemies = 0;
-    UPROPERTY(BlueprintReadOnly) int32 Remaining = 0;
-    UPROPERTY(BlueprintReadOnly) float Health = 100;
-    UPROPERTY(BlueprintReadOnly) bool bFinished = false;
-    UPROPERTY(BlueprintReadOnly) bool bVictory = false;
-    UPROPERTY(BlueprintReadOnly) float NextWaveTime = 0;
-    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) int32 TotalWaves = 3;
+    bool IsCombatActive() const;
+    bool IsAirCombat() const;
+    bool IsFinished() const;
+    bool IsVictory() const;
+    int32 GetStage() const;
+    int32 GetWave() const;
+    int32 GetTotalWaves() const;
+    int32 GetKills() const;
+    int32 GetActiveEnemies() const;
+    int32 GetRemaining() const;
+    float GetHealth() const;
+    float GetMaxHealth() const;
+    float GetNextWaveTime() const;
     UFUNCTION(BlueprintCallable) void BeginCombat();
     UFUNCTION(BlueprintCallable) void BeginAirCombat();
     UFUNCTION(BlueprintCallable) void EndCombatForTravel();
@@ -227,6 +229,11 @@ public:
     UFUNCTION(BlueprintCallable) void EndMatchResult(bool bWon);
     UFUNCTION(BlueprintImplementableEvent) void WaveTick();
     UBeachLogicCluster* GetLogicCluster() const { return LogicCluster.Get(); }
+    TBeachCampaignData* GetCampaignData() const;
+    bool HasIntroDirector() const { return IntroDirector != nullptr; }
+    void PlayStageLandingPresentation();
+    void PlayStageFlightPresentation(int32 NextStation);
+    void PlayMatchEnding(bool bWon);
 protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -238,20 +245,13 @@ private:
     TObjectPtr<UBeachLogicCluster> LogicCluster;
     float MessageUntil = 0;
     UPROPERTY() TObjectPtr<UBeachPauseWidget> PauseWidget;
-    EBeachEnemyKind ChooseEnemyKind() const;
-    void StartNextSegment();
     void SetSupplyMessage(const FString& Text);
     void PerformFirestorm();
     void PerformBirdStrike();
+    void ApplyCombatStartPresentation();
     float CombatStartTime = 0;
     UPROPERTY() TObjectPtr<class ABeachIntroDirector> IntroDirector;
     void InitializeIntro();
-    float NextSpawnTime = 0;
-    TMap<TWeakObjectPtr<ABeachEnemy>,EBeachEnemyKind> LiveEnemies;
-    TArray<EBeachEnemyKind> RequeuedKinds;
-    bool FindGroundSpawn(const APawn* Pawn,float ForwardDistance,float Lateral,float Radius,float HalfHeight,const AActor* Ignore,FVector& Result) const;
-    void RefreshLiveEnemies();
-    int32 SpawnIndex = 0;
 #if !UE_BUILD_SHIPPING
     bool bDemo = false;
     bool bVerifyView = false;
@@ -259,10 +259,6 @@ private:
     void TickDemo();
     bool bMountCombatCheck = false;
     bool bAirZoneTest = false;
-    bool bWaveRecoveryTest = false;
-    bool bDisplacedTestAnt = false;
-    bool bLostTestAnt = false;
-    TWeakObjectPtr<ABeachEnemy> RecoveryTestAnt;
     TWeakObjectPtr<ABeachEnemy> CrashObservation;
     float CrashObservedAt=0;
     int32 CrashScreenshots=0;
@@ -315,8 +311,6 @@ private:
     float HitTargetHealth = 0.f;
     bool bLastHitKilled = false;
 };
-
-
 
 
 

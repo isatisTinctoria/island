@@ -1136,7 +1136,7 @@ void UBeachRadarWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 {
     Super::NativeTick(Geometry,DeltaSeconds);
     auto* GM=Cast<ABeachGameMode>(UGameplayStatics::GetGameMode(this));
-    if (!GM || !GM->bCombatActive) return;
+    if (!GM || !GM->IsCombatActive()) return;
     auto* RadarPawn=UGameplayStatics::GetPlayerPawn(this,0);
     if (!TerrainTexture || (RadarPawn && FVector::Dist2D(RadarPawn->GetActorLocation(),Origin)>900)) BuildTerrain();
     auto* Pawn=Cast<ABeachTurret>(UGameplayStatics::GetPlayerPawn(this,0));
@@ -1202,7 +1202,6 @@ int32 UBeachRadarWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo
     FSlateDrawElement::MakeLines(DrawElements,Layer+7,Geometry.ToPaintGeometry(),TArray<FVector2D>{Center+Aim*6,Center+Aim*16},ESlateDrawEffect::None,FLinearColor(.4f,1,.6f,1),true,2);
     return Layer+7;
 }
-
 
 
 

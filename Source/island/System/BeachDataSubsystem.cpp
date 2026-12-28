@@ -1,5 +1,6 @@
 #include "System/BeachDataSubsystem.h"
 
+#include "Config/BeachCampaignConfig.h"
 #include "Config/BeachEnemyConfig.h"
 #include "Config/BeachProjectileConfig.h"
 #include "Config/BeachTurretConfig.h"
@@ -14,6 +15,7 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     TurretHandler.Reset();
     ProjectileHandler.Reset();
     EnemyHandler.Reset();
+    CampaignHandler.Reset();
     if (EventHub.IsValid())
     {
         EventHub->Reset();
@@ -23,6 +25,7 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
     EventHub = MakeUnique<FBeachEventHub>();
     EnemyHandler = MakeUnique<TBeachEnemyDataHandler>();
+    CampaignHandler = MakeUnique<TBeachCampaignDataHandler>();
     ProjectileHandler = MakeUnique<TBeachProjectileDataHandler>();
     TurretHandler = MakeUnique<TBeachTurretDataHandler>();
 
@@ -43,11 +46,15 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
     Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(ProjectileConfigObject)));
     Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(TurretConfigObject)));
+    TUniquePtr<FBeachCampaignConfig> CampaignConfigObject = FBeachCampaignConfig::CreateDefaultConfig();
+    const TArray<const FBeachCampaignConfig*> CampaignConfigPointers{CampaignConfigObject.Get()};
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(CampaignConfigObject)));
 
     const TArray<const FBeachProjectileConfig*> ProjectileConfigPointers{ProjectileConfigPointer};
     const TArray<const FBeachTurretConfig*> TurretConfigPointers{TurretConfigPointer};
 
     if (!EnemyHandler->Initialize(EnemyConfigPointers, EventHub.Get())
+        || !CampaignHandler->Initialize(CampaignConfigPointers, EventHub.Get())
         || !ProjectileHandler->Initialize(ProjectileConfigPointers, EventHub.Get())
         || !TurretHandler->Initialize(TurretConfigPointers, EventHub.Get()))
     {
@@ -56,6 +63,7 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         TurretHandler.Reset();
         ProjectileHandler.Reset();
         EnemyHandler.Reset();
+        CampaignHandler.Reset();
         EventHub.Reset();
         Configs.Reset();
         return;
@@ -65,11 +73,12 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     UE_LOG(
         LogBeachDataSubsystem,
         Display,
-        TEXT("BEACH_DATA_READY configs=%d enemyConfigs=%d turretConfigs=%d projectileConfigs=%d"),
+        TEXT("BEACH_DATA_READY configs=%d enemyConfigs=%d turretConfigs=%d projectileConfigs=%d campaignConfigs=%d"),
         Configs.Num(),
         EnemyHandler->NumConfigs(),
         TurretHandler->NumConfigs(),
-        ProjectileHandler->NumConfigs());
+        ProjectileHandler->NumConfigs(),
+        CampaignHandler->NumConfigs());
 }
 
 void UBeachDataSubsystem::Deinitialize()
@@ -81,6 +90,7 @@ void UBeachDataSubsystem::Deinitialize()
     TurretHandler.Reset();
     ProjectileHandler.Reset();
     EnemyHandler.Reset();
+    CampaignHandler.Reset();
     if (EventHub.IsValid())
     {
         EventHub->Reset();

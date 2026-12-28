@@ -4,9 +4,11 @@
 
 #include "Config/BeachEnemyConfig.h"
 #include "Config/BeachConfigIds.h"
+#include "Config/BeachCampaignConfig.h"
 #include "Config/BeachProjectileConfig.h"
 #include "Config/BeachTurretConfig.h"
 #include "Data/BeachCacheData.h"
+#include "Data/BeachCampaignDataHandler.h"
 #include "Data/BeachDataHandler.h"
 #include "Data/BeachEnemyDataHandler.h"
 #include "Data/BeachProjectileDataHandler.h"
@@ -509,6 +511,85 @@ bool FBeachCombatDataTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Turret cache export is empty"), Turret->ToCacheData().isEmpty());
     TurretHandler.DestroyData(Turret);
     TestFalse(TEXT("Turret data is released"), Turret.IsValid());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachCampaignDataTest,
+    "Beach.Framework.CampaignData",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
+{
+    TUniquePtr<FBeachCampaignConfig> ConfigObject = FBeachCampaignConfig::CreateDefaultConfig();
+    TBeachCampaignDataHandler Handler;
+    const TArray<const FBeachCampaignConfig*> Configs{ConfigObject.Get()};
+    TestTrue(TEXT("Campaign handler initializes"), Handler.Initialize(Configs));
+
+    TUniquePtr<TBeachCampaignData> Data = Handler.CreateData(BeachConfigIds::CampaignDefault);
+    TestTrue(TEXT("Campaign data is created"), Data.IsValid());
+    TestTrue(TEXT("Campaign starts at full base health"), FMath::IsNearlyEqual(Data->GetHealth(), 100.f));
+    TestEqual(TEXT("Campaign starts with zero kills"), Data->GetKills(), 0);
+    TestEqual(TEXT("Campaign starts at stage one"), Data->GetStage(), 1);
+    TestEqual(TEXT("Campaign starts with two ground waves"), Data->GetTotalWaves(), 2);
+    TestFalse(TEXT("Campaign starts inactive"), Data->IsCombatActive());
+    TestFalse(TEXT("Campaign starts in ground mode"), Data->IsAirCombat());
+
+    Data->StartCombat(10.f);
+    TestTrue(TEXT("StartCombat activates combat"), Data->IsCombatActive());
+    TestTrue(TEXT("Combat start delay comes from config"), FMath::IsNearlyEqual(Data->GetNextWaveTime(), 13.f));
+    Data->StartNextWave(6);
+    TestEqual(TEXT("Wave counter advances"), Data->GetWave(), 1);
+    TestEqual(TEXT("Wave remaining count is set"), Data->GetRemaining(), 6);
+    Data->RegisterSpawnedEnemy();
+    TestEqual(TEXT("Spawn increments active count"), Data->GetActiveEnemies(), 1);
+    TestEqual(TEXT("Spawn decrements remaining count"), Data->GetRemaining(), 5);
+    Data->RegisterLostEnemy();
+    TestEqual(TEXT("Lost enemy returns to remaining"), Data->GetRemaining(), 6);
+    TestEqual(TEXT("Lost enemy leaves active roster"), Data->GetActiveEnemies(), 0);
+
+    Data->SetEnemyCounts(1, 0);
+    Data->RecordResolvedEnemy(false, 30.f);
+    TestTrue(TEXT("Arriving enemy damages base"), FMath::IsNearlyEqual(Data->GetHealth(), 70.f));
+    TestEqual(TEXT("Arrival does not count as a kill"), Data->GetKills(), 0);
+    Data->RecordResolvedEnemy(true, 0.f);
+    TestEqual(TEXT("Killed enemy increments kill count"), Data->GetKills(), 1);
+    Data->ScheduleNextWave(20.f);
+    TestTrue(TEXT("Wave intermission comes from config"), FMath::IsNearlyEqual(Data->GetNextWaveTime(), 23.5f));
+    Data->Heal(50.f);
+    TestTrue(TEXT("Heal is clamped to max health"), FMath::IsNearlyEqual(Data->GetHealth(), 100.f));
+    Data->SetEnemyCounts(1, 0);
+    Data->RecordResolvedEnemy(false, 30.f);
+    TestTrue(TEXT("Base can be damaged down before air phase"), FMath::IsNearlyEqual(Data->GetHealth(), 70.f));
+
+    Data->EndCombat();
+    TestFalse(TEXT("EndCombat deactivates combat"), Data->IsCombatActive());
+    Data->BeginAirPhase(30.f);
+    TestTrue(TEXT("Air phase activates air combat"), Data->IsAirCombat() && Data->IsCombatActive());
+    TestEqual(TEXT("First air phase has one wave"), Data->GetTotalWaves(), 1);
+    TestEqual(TEXT("Air phase resets wave counter"), Data->GetWave(), 0);
+    TestTrue(TEXT("Air phase resets wave countdown"), FMath::IsNearlyEqual(Data->GetNextWaveTime(), 33.f));
+    TestEqual(TEXT("Kills survive phase transition"), Data->GetKills(), 1);
+
+    Data->AdvanceAfterAirPhase();
+    TestFalse(TEXT("After air phase returns to ground"), Data->IsAirCombat());
+    TestEqual(TEXT("Air clear advances the stage"), Data->GetStage(), 2);
+    TestEqual(TEXT("Stage two has two ground waves"), Data->GetTotalWaves(), 2);
+    TestFalse(TEXT("Landing waits for combat activation"), Data->IsCombatActive());
+    TestTrue(TEXT("Air clear repairs hull from config"), FMath::IsNearlyEqual(Data->GetHealth(), 88.f));
+    Data->BeginAirPhase(40.f);
+    TestEqual(TEXT("Second air phase has two waves"), Data->GetTotalWaves(), 2);
+    Data->AdvanceAfterAirPhase();
+    TestEqual(TEXT("Second air clear advances to stage three"), Data->GetStage(), 3);
+    TestEqual(TEXT("Final stage has three ground waves"), Data->GetTotalWaves(), 3);
+
+    Data->MarkFinished(false);
+    TestTrue(TEXT("Defeat marks match finished"), Data->IsFinished());
+    TestFalse(TEXT("Defeat is not victory"), Data->IsVictory());
+    TestFalse(TEXT("Finished match is inactive"), Data->IsCombatActive());
+    TestTrue(TEXT("Campaign cache export is empty"), Data->ToCacheData().isEmpty());
+
+    Handler.DestroyData(Data);
     return true;
 }
 
