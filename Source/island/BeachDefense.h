@@ -9,6 +9,7 @@
 #include "InputActionValue.h"
 #include "Blueprint/UserWidget.h"
 #include "BeachCampaign.h"
+#include "Data/BeachDataHandle.h"
 #include "Data/BeachEnemyData.h"
 #include "Data/BeachProjectileData.h"
 #include "Data/BeachTurretData.h"
@@ -31,7 +32,7 @@ class ISLAND_API ABeachTurret : public APawn
     GENERATED_BODY()
 public:
     ABeachTurret();
-    TUniquePtr<TBeachTurretData> data;
+    TBeachDataHandle<const TBeachTurretData> data;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> YawPivot;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USceneComponent> PitchPivot;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UCameraComponent> Camera;
@@ -60,6 +61,7 @@ protected:
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     virtual void Tick(float DeltaSeconds) override;
 private:
+    void EnsureData();
     bool TraceAim(FHitResult& Hit) const;
     void Look(const FInputActionValue& Value);
     void Fire(const FInputActionValue& Value);
@@ -82,7 +84,8 @@ class ISLAND_API ABeachProjectile : public AActor
     GENERATED_BODY()
 public:
     ABeachProjectile();
-    TUniquePtr<TBeachProjectileData> data;
+    TBeachDataHandle<const TBeachProjectileData> data;
+    void BindData(const TBeachDataHandle<const TBeachProjectileData>& InData);
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USphereComponent> Collision;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> Tracer;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UProjectileMovementComponent> Movement;
@@ -107,9 +110,9 @@ class ISLAND_API ABeachEnemy : public ACharacter
     GENERATED_BODY()
 public:
     ABeachEnemy();
-    // Runtime state owned by this presentation object. Config values are read
-    // through data->config; no parallel Health/Speed fields exist on the Actor.
-    TUniquePtr<TBeachEnemyData> data;
+    // Borrowed read-only handle. The module DataHandler inside LogicCluster owns the object.
+    TBeachDataHandle<const TBeachEnemyData> data;
+    FGuid GetDataGuid() const { return data.GetGuid(); }
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UTextRenderComponent> HostileMarker;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) EBeachEnemyKind Kind = EBeachEnemyKind::Soldier;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> MountBody;
@@ -117,8 +120,8 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class USkeletalMeshComponent> WingedMount;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UPoseableMeshComponent> MountedRider;
     UFUNCTION(BlueprintCallable) void ConfigureKind(EBeachEnemyKind NewKind);
-    void ConfigureWaveScaling(float HealthMultiplier,float SpeedMultiplier,float DamageMultiplier);
-    bool IsResolved() const { return data.IsValid() && data->IsResolved(); }
+    void BindData(const TBeachDataHandle<const TBeachEnemyData>& InData);
+    bool IsResolved() const { return bResolvedPresentation || (data.IsValid() && data->IsResolved()); }
     UFUNCTION(BlueprintPure) float GetHealth() const { return data.IsValid() ? data->GetHp() : 0.f; }
     UFUNCTION(BlueprintPure) float GetMaxHealth() const { return data.IsValid() ? data->GetMaxHp() : 0.f; }
     UFUNCTION(BlueprintPure) bool IsAirborne() const { return Kind==EBeachEnemyKind::Dragonfly; }
@@ -148,6 +151,7 @@ private:
     float LastGroundProgress=0;
     double BestGroundDistance=1.e12;
     int32 GroundRecoveryAttempts=0;
+    bool bResolvedPresentation=false;
     void CheckGroundProgress();
 };
 
@@ -235,7 +239,7 @@ public:
     UFUNCTION(BlueprintCallable) void EndMatchResult(bool bWon);
     UFUNCTION(BlueprintImplementableEvent) void WaveTick();
     UBeachLogicCluster* GetLogicCluster() const { return LogicCluster.Get(); }
-    TBeachCampaignData* GetCampaignData() const;
+    const TBeachCampaignData* GetCampaignData() const;
     bool HasIntroDirector() const { return IntroDirector != nullptr; }
     void PlayStageLandingPresentation();
     void PlayStageFlightPresentation(int32 NextStation);
@@ -314,4 +318,3 @@ private:
     float HitTargetHealth = 0.f;
     bool bLastHitKilled = false;
 };
-

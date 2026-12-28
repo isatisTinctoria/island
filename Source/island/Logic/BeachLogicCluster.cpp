@@ -29,46 +29,67 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
     }
 
     OwnerGameMode = Cast<ABeachGameMode>(GetOuter());
-    if (!OwnerGameMode.IsValid() || InDataSubsystem->GetCampaignDataHandler() == nullptr)
+    if (!OwnerGameMode.IsValid() || InDataSubsystem->GetCampaignConfig() == nullptr
+        || InDataSubsystem->GetEnemyConfigs().IsEmpty()
+        || InDataSubsystem->GetProjectileConfig() == nullptr
+        || InDataSubsystem->GetTurretConfig() == nullptr
+        || InDataSubsystem->GetSupplyConfig() == nullptr)
     {
-        UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_NOT_READY game mode or campaign handler unavailable"));
+        UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_NOT_READY game mode or configs unavailable"));
         return;
     }
 
     DataSubsystem = InDataSubsystem;
     EventHub = InDataSubsystem->GetEventHub();
-    StorageManager = MakeUnique<FBeachStorageManager>();
-    if (!StorageManager->Initialize())
+    EnemyHandler = MakeUnique<TBeachEnemyDataHandler>();
+    TurretHandler = MakeUnique<TBeachTurretDataHandler>();
+    ProjectileHandler = MakeUnique<TBeachProjectileDataHandler>();
+    CampaignHandler = MakeUnique<TBeachCampaignDataHandler>();
+    SupplyHandler = MakeUnique<TBeachSupplyDataHandler>();
+    if (!EnemyHandler->Initialize(InDataSubsystem->GetEnemyConfigs(), EventHub)
+        || !TurretHandler->Initialize({InDataSubsystem->GetTurretConfig()}, EventHub)
+        || !ProjectileHandler->Initialize({InDataSubsystem->GetProjectileConfig()}, EventHub)
+        || !CampaignHandler->Initialize({InDataSubsystem->GetCampaignConfig()}, EventHub)
+        || !SupplyHandler->Initialize({InDataSubsystem->GetSupplyConfig()}, EventHub))
     {
-        StorageManager.Reset();
+        UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_HANDLER_INIT_FAILED"));
+        EnemyHandler.Reset();
+        TurretHandler.Reset();
+        ProjectileHandler.Reset();
+        CampaignHandler.Reset();
+        SupplyHandler.Reset();
         EventHub = nullptr;
         DataSubsystem.Reset();
         OwnerGameMode.Reset();
-        UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_STORAGE_INIT_FAILED"));
         return;
     }
 
-    CampaignData = InDataSubsystem->GetCampaignDataHandler()->CreateData(BeachConfigIds::CampaignDefault);
-    if (CampaignData.IsValid() && InDataSubsystem->GetSupplyDataHandler() != nullptr)
+    StorageManager = MakeUnique<FBeachStorageManager>();
+    CampaignData = CampaignHandler->CreateData(BeachConfigIds::CampaignDefault);
+    SupplyData = SupplyHandler->CreateData(BeachConfigIds::SupplyBattleBuffs);
+    if (!StorageManager->Initialize() || !CampaignData.IsValid() || !SupplyData.IsValid())
     {
-        SupplyData = InDataSubsystem->GetSupplyDataHandler()->CreateData(BeachConfigIds::SupplyBattleBuffs);
-    }
-    if (!CampaignData.IsValid() || !SupplyData.IsValid())
-    {
-        if (SupplyData.IsValid() && InDataSubsystem->GetSupplyDataHandler())
+        SupplyHandler->DestroyAllData();
+        CampaignHandler->DestroyAllData();
+        if (StorageManager.IsValid())
         {
-            InDataSubsystem->GetSupplyDataHandler()->DestroyData(SupplyData);
+            StorageManager->Shutdown();
+            StorageManager.Reset();
         }
-        if (CampaignData.IsValid())
-        {
-            InDataSubsystem->GetCampaignDataHandler()->DestroyData(CampaignData);
-        }
-        StorageManager->Shutdown();
-        StorageManager.Reset();
+        SupplyHandler->Deinitialize();
+        CampaignHandler->Deinitialize();
+        EnemyHandler->Deinitialize();
+        TurretHandler->Deinitialize();
+        ProjectileHandler->Deinitialize();
+        SupplyHandler.Reset();
+        CampaignHandler.Reset();
+        ProjectileHandler.Reset();
+        TurretHandler.Reset();
+        EnemyHandler.Reset();
         EventHub = nullptr;
         DataSubsystem.Reset();
         OwnerGameMode.Reset();
-        UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_CAMPAIGN_DATA_FAILED"));
+        UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_RUNTIME_INIT_FAILED"));
         return;
     }
 
@@ -99,34 +120,26 @@ void UBeachLogicCluster::Shutdown()
         StorageManager.Reset();
     }
 
-    if (CampaignData.IsValid())
-    {
-        if (UBeachDataSubsystem* Subsystem = DataSubsystem.Get(); Subsystem && Subsystem->GetCampaignDataHandler())
-        {
-            Subsystem->GetCampaignDataHandler()->DestroyData(CampaignData);
-        }
-        else
-        {
-            CampaignData->OnDestroy();
-            CampaignData.Reset();
-        }
-    }
-
-    if (SupplyData.IsValid())
-    {
-        if (UBeachDataSubsystem* Subsystem = DataSubsystem.Get(); Subsystem && Subsystem->GetSupplyDataHandler())
-        {
-            Subsystem->GetSupplyDataHandler()->DestroyData(SupplyData);
-        }
-        else
-        {
-            SupplyData->OnDestroy();
-            SupplyData.Reset();
-        }
-    }
-
     LiveEnemies.Reset();
     RequeuedKinds.Reset();
+    if (EnemyHandler.IsValid()) EnemyHandler->DestroyAllData();
+    if (ProjectileHandler.IsValid()) ProjectileHandler->DestroyAllData();
+    if (TurretHandler.IsValid()) TurretHandler->DestroyAllData();
+    if (CampaignHandler.IsValid()) CampaignHandler->DestroyAllData();
+    if (SupplyHandler.IsValid()) SupplyHandler->DestroyAllData();
+    if (EnemyHandler.IsValid()) check(EnemyHandler->Deinitialize());
+    if (ProjectileHandler.IsValid()) check(ProjectileHandler->Deinitialize());
+    if (TurretHandler.IsValid()) check(TurretHandler->Deinitialize());
+    if (CampaignHandler.IsValid()) check(CampaignHandler->Deinitialize());
+    if (SupplyHandler.IsValid()) check(SupplyHandler->Deinitialize());
+    EnemyHandler.Reset();
+    ProjectileHandler.Reset();
+    TurretHandler.Reset();
+    CampaignHandler.Reset();
+    SupplyHandler.Reset();
+    CampaignData.Reset();
+    SupplyData.Reset();
+    TurretData.Reset();
     OwnerGameMode.Reset();
     EventHub = nullptr;
     DataSubsystem.Reset();
@@ -137,6 +150,16 @@ void UBeachLogicCluster::Shutdown()
 UBeachDataSubsystem* UBeachLogicCluster::GetDataSubsystem() const
 {
     return DataSubsystem.Get();
+}
+
+const TBeachCampaignData* UBeachLogicCluster::GetCampaignData() const
+{
+    return CampaignData.Pin().Get();
+}
+
+const TBeachSupplyData* UBeachLogicCluster::GetSupplyData() const
+{
+    return SupplyData.Pin().Get();
 }
 
 void UBeachLogicCluster::BeginCombatPhase(float Now)
@@ -167,26 +190,156 @@ void UBeachLogicCluster::EndCombatPhase()
     }
 }
 
-bool UBeachLogicCluster::ApplyEnemyDamage(TBeachEnemyData& EnemyData, float Damage)
+TSharedPtr<TBeachEnemyData> UBeachLogicCluster::FindMutableEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData) const
 {
-    if (!bInitialized)
+    const TSharedPtr<const TBeachEnemyData> Locked = EnemyData.Pin();
+    if (!Locked.IsValid() || !EnemyHandler.IsValid())
     {
-        return EnemyData.IsDead();
+        return nullptr;
     }
-
-    return EnemyData.ApplyDamage(Damage);
+    return EnemyHandler->FindMutableData(Locked->GetGuid());
 }
 
-bool UBeachLogicCluster::ApplyProjectileDamage(TBeachProjectileData& ProjectileData, TBeachEnemyData& EnemyData)
+TSharedPtr<TBeachProjectileData> UBeachLogicCluster::FindMutableProjectile(const TBeachDataHandle<const TBeachProjectileData>& ProjectileData) const
 {
-    if (!bInitialized || ProjectileData.GetDamage() <= 0.f || EnemyData.IsDead() || EnemyData.IsResolved())
+    const TSharedPtr<const TBeachProjectileData> Locked = ProjectileData.Pin();
+    if (!Locked.IsValid() || !ProjectileHandler.IsValid())
+    {
+        return nullptr;
+    }
+    return ProjectileHandler->FindMutableData(Locked->GetGuid());
+}
+
+TSharedPtr<TBeachTurretData> UBeachLogicCluster::FindMutableTurret(const TBeachDataHandle<const TBeachTurretData>& InTurretData) const
+{
+    const TSharedPtr<const TBeachTurretData> Locked = InTurretData.Pin();
+    if (!Locked.IsValid() || !TurretHandler.IsValid())
+    {
+        return nullptr;
+    }
+    return TurretHandler->FindMutableData(Locked->GetGuid());
+}
+
+bool UBeachLogicCluster::ApplyEnemyDamage(const TBeachDataHandle<const TBeachEnemyData>& EnemyData, float Damage)
+{
+    if (!bInitialized)
     {
         return false;
     }
 
-    const float Before = EnemyData.GetHp();
-    ApplyEnemyDamage(EnemyData, ProjectileData.GetDamage());
-    return EnemyData.GetHp() < Before;
+    const TSharedPtr<TBeachEnemyData> Data = FindMutableEnemy(EnemyData);
+    return Data.IsValid() && Data->ApplyDamage(Damage);
+}
+
+bool UBeachLogicCluster::ApplyProjectileDamage(
+    const TBeachDataHandle<const TBeachProjectileData>& ProjectileData,
+    const TBeachDataHandle<const TBeachEnemyData>& EnemyData)
+{
+    const TSharedPtr<TBeachProjectileData> Projectile = FindMutableProjectile(ProjectileData);
+    const TSharedPtr<TBeachEnemyData> Enemy = FindMutableEnemy(EnemyData);
+    if (!bInitialized || !Projectile.IsValid() || !Enemy.IsValid()
+        || Projectile->GetDamage() <= 0.f || Enemy->IsDead() || Enemy->IsResolved())
+    {
+        return false;
+    }
+
+    const float Before = Enemy->GetHp();
+    Enemy->ApplyDamage(Projectile->GetDamage());
+    return Enemy->GetHp() < Before;
+}
+
+TBeachDataHandle<const TBeachTurretData> UBeachLogicCluster::RequestPlayerTurretData()
+{
+    if (!bInitialized || !TurretHandler.IsValid())
+    {
+        return {};
+    }
+    if (!TurretData.IsValid())
+    {
+        TurretData = TurretHandler->CreateData(BeachConfigIds::TurretPlayer);
+    }
+    return TurretData;
+}
+
+bool UBeachLogicCluster::SetTurretSensitivity(const TBeachDataHandle<const TBeachTurretData>& InTurretData, float InSensitivity)
+{
+    const TSharedPtr<TBeachTurretData> Data = FindMutableTurret(InTurretData);
+    if (!Data.IsValid())
+    {
+        return false;
+    }
+    Data->SetSensitivity(InSensitivity);
+    return true;
+}
+
+bool UBeachLogicCluster::SetTurretZoom(const TBeachDataHandle<const TBeachTurretData>& InTurretData, bool bZoom)
+{
+    const TSharedPtr<TBeachTurretData> Data = FindMutableTurret(InTurretData);
+    if (!Data.IsValid())
+    {
+        return false;
+    }
+    Data->SetZoom(bZoom);
+    return true;
+}
+
+bool UBeachLogicCluster::NotifyTurretShot(const TBeachDataHandle<const TBeachTurretData>& InTurretData, float Now, float IntervalScale)
+{
+    const TSharedPtr<TBeachTurretData> Data = FindMutableTurret(InTurretData);
+    if (!Data.IsValid())
+    {
+        return false;
+    }
+    Data->NotifyShot(Now, IntervalScale);
+    return true;
+}
+
+TBeachDataHandle<const TBeachProjectileData> UBeachLogicCluster::CreatePlayerProjectileData(float DamageScale)
+{
+    if (!bInitialized || !ProjectileHandler.IsValid())
+    {
+        return {};
+    }
+    const TBeachDataHandle<TBeachProjectileData> Created = ProjectileHandler->CreateData(BeachConfigIds::ProjectilePlayerCannon);
+    if (const TSharedPtr<TBeachProjectileData> Data = Created.Pin())
+    {
+        Data->ScaleDamage(DamageScale);
+    }
+    return Created;
+}
+
+bool UBeachLogicCluster::TryResolveProjectile(const TBeachDataHandle<const TBeachProjectileData>& ProjectileData)
+{
+    const TSharedPtr<TBeachProjectileData> Data = FindMutableProjectile(ProjectileData);
+    if (!Data.IsValid() || Data->IsResolved())
+    {
+        return false;
+    }
+    Data->MarkResolved();
+    return true;
+}
+
+bool UBeachLogicCluster::ReleaseProjectileData(const TBeachDataHandle<const TBeachProjectileData>& ProjectileData)
+{
+    const TSharedPtr<const TBeachProjectileData> Locked = ProjectileData.Pin();
+    return Locked.IsValid() && ProjectileHandler.IsValid() && ProjectileHandler->DestroyData(Locked->GetGuid());
+}
+
+TBeachDataHandle<const TBeachEnemyData> UBeachLogicCluster::CreateEnemyData(EBeachEnemyKind Kind, float HealthScale, float SpeedScale, float DamageScale)
+{
+    if (!bInitialized || !EnemyHandler.IsValid())
+    {
+        return {};
+    }
+    const TBeachDataHandle<TBeachEnemyData> Created = EnemyHandler->CreateData(BeachEnemyConfigId(Kind));
+    if (const TSharedPtr<TBeachEnemyData> Data = Created.Pin())
+    {
+        Data->ConfigureRuntimeStats(
+            Data->config->MaxHealth * HealthScale,
+            Data->config->MoveSpeed * SpeedScale,
+            Data->config->ContactDamage * DamageScale);
+    }
+    return Created;
 }
 
 float UBeachLogicCluster::GetFireIntervalScale(float Now) const
@@ -439,9 +592,21 @@ void UBeachLogicCluster::EndMatchResult(bool bWon)
     }
 }
 
-void UBeachLogicCluster::ResolveWaveEnemy(ABeachEnemy* Enemy, bool bKilled)
+void UBeachLogicCluster::ResolveWaveEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData, bool bKilled)
 {
-    if (!Enemy || !CampaignData.IsValid() || !LiveEnemies.Remove(TWeakObjectPtr<ABeachEnemy>(Enemy)))
+    const TSharedPtr<const TBeachEnemyData> Locked = EnemyData.Pin();
+    if (!Locked.IsValid() || !CampaignData.IsValid())
+    {
+        return;
+    }
+    const FGuid EnemyGuid = Locked->GetGuid();
+    EBeachEnemyKind Kind = EBeachEnemyKind::Soldier;
+    if (!LiveEnemies.RemoveAndCopyValue(EnemyGuid, Kind))
+    {
+        return;
+    }
+    const TSharedPtr<TBeachEnemyData> Enemy = EnemyHandler->FindMutableData(EnemyGuid);
+    if (!Enemy.IsValid())
     {
         return;
     }
@@ -449,6 +614,7 @@ void UBeachLogicCluster::ResolveWaveEnemy(ABeachEnemy* Enemy, bool bKilled)
     CampaignData->SetEnemyCounts(LiveEnemies.Num(), CampaignData->GetRemaining());
     if (CampaignData->IsFinished())
     {
+        EnemyHandler->DestroyData(EnemyGuid);
         return;
     }
 
@@ -458,21 +624,23 @@ void UBeachLogicCluster::ResolveWaveEnemy(ABeachEnemy* Enemy, bool bKilled)
         {
             if (UBeachTravelSession* Session = Cast<UBeachTravelSession>(GameMode->GetGameInstance()))
             {
-                Session->RecordKill(Enemy->Kind);
+                Session->RecordKill(Kind);
             }
         }
     }
 
-    CampaignData->RecordResolvedEnemy(bKilled, Enemy->data.IsValid() ? Enemy->data->GetContactDamage() : 0.f);
+    Enemy->MarkResolved(bKilled);
+    CampaignData->RecordResolvedEnemy(bKilled, Enemy->GetContactDamage());
     UE_LOG(
         LogTemp,
         Display,
         TEXT("DEFENCE_RESOLVED kind=%d killed=%d kills=%d health=%.0f active=%d"),
-        static_cast<int32>(Enemy->Kind),
+        static_cast<int32>(Kind),
         bKilled,
         CampaignData->GetKills(),
         CampaignData->GetHealth(),
         CampaignData->GetActiveEnemies());
+    EnemyHandler->DestroyData(EnemyGuid);
 
     if (CampaignData->GetHealth() <= 0.f)
     {
@@ -489,9 +657,16 @@ void UBeachLogicCluster::ResolveWaveEnemy(ABeachEnemy* Enemy, bool bKilled)
     }
 }
 
-void UBeachLogicCluster::ReportLostEnemy(ABeachEnemy* Enemy)
+void UBeachLogicCluster::ReportLostEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData)
 {
-    if (!Enemy || !CampaignData.IsValid() || !LiveEnemies.Remove(TWeakObjectPtr<ABeachEnemy>(Enemy)))
+    const TSharedPtr<const TBeachEnemyData> Locked = EnemyData.Pin();
+    if (!Locked.IsValid() || !CampaignData.IsValid())
+    {
+        return;
+    }
+    const FGuid EnemyGuid = Locked->GetGuid();
+    EBeachEnemyKind Kind = EBeachEnemyKind::Soldier;
+    if (!LiveEnemies.RemoveAndCopyValue(EnemyGuid, Kind))
     {
         return;
     }
@@ -499,23 +674,27 @@ void UBeachLogicCluster::ReportLostEnemy(ABeachEnemy* Enemy)
     if (CampaignData->IsCombatActive() && !CampaignData->IsFinished())
     {
         CampaignData->SetEnemyCounts(LiveEnemies.Num(), CampaignData->GetRemaining() + 1);
-        RequeuedKinds.Add(Enemy->Kind);
+        RequeuedKinds.Add(Kind);
         UE_LOG(
             LogTemp,
             Display,
             TEXT("WAVE_LOST_REQUEUED kind=%d remaining=%d"),
-            static_cast<int32>(Enemy->Kind),
+            static_cast<int32>(Kind),
             CampaignData->GetRemaining());
     }
     else
     {
         CampaignData->SetEnemyCounts(LiveEnemies.Num(), CampaignData->GetRemaining());
     }
+    if (EnemyHandler.IsValid())
+    {
+        EnemyHandler->DestroyData(EnemyGuid);
+    }
 }
 
 bool UBeachLogicCluster::IsEnemyLive(const ABeachEnemy* Enemy) const
 {
-    return Enemy != nullptr && LiveEnemies.Contains(TWeakObjectPtr<ABeachEnemy>(const_cast<ABeachEnemy*>(Enemy)));
+    return Enemy != nullptr && LiveEnemies.Contains(Enemy->GetDataGuid());
 }
 
 EBeachEnemyKind UBeachLogicCluster::ChooseEnemyKind(const FBeachWaveConfig& WaveConfig, int32 SpawnOffset) const
@@ -546,8 +725,7 @@ void UBeachLogicCluster::RefreshLiveEnemies()
     int32 RequeuedCount = 0;
     for (auto It = LiveEnemies.CreateIterator(); It; ++It)
     {
-        const ABeachEnemy* Enemy = It.Key().Get();
-        if (!IsValid(Enemy) || Enemy->IsActorBeingDestroyed())
+        if (!EnemyHandler.IsValid() || !EnemyHandler->FindData(It.Key()).IsValid())
         {
             RequeuedKinds.Add(It.Value());
             ++RequeuedCount;
@@ -706,11 +884,19 @@ void UBeachLogicCluster::UpdateWaves()
     if (ABeachEnemy* Enemy = GameMode->GetWorld()->SpawnActorDeferred<ABeachEnemy>(Class, Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
     {
         Enemy->ConfigureKind(Kind);
-        Enemy->ConfigureWaveScaling(WaveConfig->HealthMultiplier, WaveConfig->SpeedMultiplier, WaveConfig->DamageMultiplier);
+        const TBeachDataHandle<const TBeachEnemyData> EnemyData = CreateEnemyData(
+            Kind, WaveConfig->HealthMultiplier, WaveConfig->SpeedMultiplier, WaveConfig->DamageMultiplier);
+        const TSharedPtr<const TBeachEnemyData> EnemyDataLocked = EnemyData.Pin();
+        if (!EnemyDataLocked.IsValid())
+        {
+            Enemy->Destroy();
+            return;
+        }
+        Enemy->BindData(EnemyData);
 
         // Register before BeginPlay: even a pawn destroyed during spawning
         // must be accounted for exactly once and replaced if necessary.
-        LiveEnemies.Add(TWeakObjectPtr<ABeachEnemy>(Enemy), Kind);
+        LiveEnemies.Add(EnemyDataLocked->GetGuid(), Kind);
         CampaignData->SetEnemyCounts(LiveEnemies.Num(), CampaignData->GetRemaining() - 1);
         ++SpawnIndex;
         if (bReplacement)
@@ -827,7 +1013,7 @@ bool UBeachLogicCluster::FindGroundSpawn(
 bool UBeachLogicCluster::RecoverGroundEnemy(ABeachEnemy* Enemy, int32 Attempt)
 {
     if (!Enemy || !CampaignData.IsValid() || !CampaignData->config
-        || !LiveEnemies.Contains(TWeakObjectPtr<ABeachEnemy>(Enemy)) || Enemy->IsResolved())
+        || !LiveEnemies.Contains(Enemy->GetDataGuid()) || Enemy->IsResolved())
     {
         return false;
     }

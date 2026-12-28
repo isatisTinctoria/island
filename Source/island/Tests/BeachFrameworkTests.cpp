@@ -229,13 +229,13 @@ bool FBeachDataLifecycleTest::RunTest(const FString& Parameters)
 
     TestTrue(TEXT("Handler initializes"), Handler.Initialize(ConfigPointers, &Hub));
     TestEqual(TEXT("Registered config count"), Handler.NumConfigs(), 5);
-    TestNull(TEXT("Unknown config returns no data"), Handler.CreateData(FName(TEXT("Enemy.Unknown"))).Get());
+    TestNull(TEXT("Unknown config returns no data"), Handler.CreateData(FName(TEXT("Enemy.Unknown"))).Pin().Get());
 
     FBeachLifecycleTestData::Trace.Reset();
     FBeachLifecycleTestData::bConfigWasBoundInInitialize = false;
     FBeachLifecycleTestData::DestroyCalls = 0;
 
-    TUniquePtr<FBeachLifecycleTestData> Data = Handler.CreateData(FName(TEXT("Enemy.Soldier")));
+    TBeachDataHandle<FBeachLifecycleTestData> Data = Handler.CreateData(FName(TEXT("Enemy.Soldier")));
     TestTrue(TEXT("Valid config creates data"), Data.IsValid());
     TestTrue(TEXT("Config is bound before Initialize"), FBeachLifecycleTestData::bConfigWasBoundInInitialize);
     TestTrue(TEXT("Initialize uses the typed config"), Data->config == ConfigPointers[0]);
@@ -253,7 +253,7 @@ bool FBeachDataLifecycleTest::RunTest(const FString& Parameters)
     const FGuid RestoredGuid = FGuid::NewGuid();
     FBeachCacheData SavedWithValue = SavedCache;
     SavedWithValue.setDouble("Value", 12.5);
-    TUniquePtr<FBeachLifecycleTestData> Restored = Handler.CreateData(FName(TEXT("Enemy.Runner")), RestoredGuid, &SavedWithValue);
+    TBeachDataHandle<FBeachLifecycleTestData> Restored = Handler.CreateData(FName(TEXT("Enemy.Runner")), RestoredGuid, &SavedWithValue);
     TestTrue(TEXT("Saved data is restored"), Restored.IsValid());
     TestTrue(TEXT("Restored guid is preserved"), Restored->GetGuid() == RestoredGuid);
     TestEqual(TEXT("Restored runtime id is new"), Restored->GetId(), 2);
@@ -261,7 +261,7 @@ bool FBeachDataLifecycleTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Saved value overrides config default"), FMath::IsNearlyEqual(Restored->Value, 12.5f));
     TestTrue(TEXT("Derived structure uses restored value"), FMath::IsNearlyEqual(Restored->BuiltValue, 25.f));
 
-    TestNull(TEXT("Duplicate active GUID is rejected"), Handler.CreateData(FName(TEXT("Enemy.Soldier")), RestoredGuid, &SavedWithValue).Get());
+    TestNull(TEXT("Duplicate active GUID is rejected"), Handler.CreateData(FName(TEXT("Enemy.Soldier")), RestoredGuid, &SavedWithValue).Pin().Get());
 
     FBeachLifecycleTestData::Trace.Reset();
     TestTrue(TEXT("Handler reload via public entry succeeds"), Handler.ReloadData(Restored, SavedCache));
@@ -277,13 +277,25 @@ bool FBeachDataLifecycleTest::RunTest(const FString& Parameters)
     Handler.DestroyData(Restored);
     TestEqual(TEXT("Second destroy is a no-op"), FBeachLifecycleTestData::DestroyCalls, 1);
 
-    TUniquePtr<FBeachLifecycleTestData> ReusedGuid = Handler.CreateData(FName(TEXT("Enemy.Ant")), RestoredGuid);
+    TBeachDataHandle<FBeachLifecycleTestData> ReusedGuid = Handler.CreateData(FName(TEXT("Enemy.Ant")), RestoredGuid);
     TestTrue(TEXT("Released GUID can be restored again"), ReusedGuid.IsValid());
     TestEqual(TEXT("Three total ids were assigned"), ReusedGuid->GetId(), 3);
 
+    FGuid OutlivingExternalHandleGuid;
+    {
+        const TBeachDataHandle<FBeachLifecycleTestData> Scoped = Handler.CreateData(FName(TEXT("Enemy.Spider")));
+        OutlivingExternalHandleGuid = Scoped->GetGuid();
+        TestTrue(TEXT("Caller receives a valid weak handle"), Scoped.IsValid());
+    }
+    TestTrue(TEXT("Handler keeps data alive after external handle leaves scope"), Handler.FindData(OutlivingExternalHandleGuid).IsValid());
+    TestTrue(TEXT("Handler owns data lookup after weak handle reset"), Handler.DestroyData(OutlivingExternalHandleGuid));
+    TestFalse(TEXT("External weak handle expires after handler destroys data"), Handler.FindData(OutlivingExternalHandleGuid).IsValid());
+
+    TestFalse(TEXT("Handler refuses deinitialize while data is active"), Handler.Deinitialize());
+    TestTrue(TEXT("Failed deinitialize keeps handler usable"), Handler.IsInitialized());
     Handler.DestroyData(ReusedGuid);
     Handler.DestroyData(Data);
-    Handler.Deinitialize();
+    TestTrue(TEXT("Handler deinitializes after all data is emptied"), Handler.Deinitialize());
     TestFalse(TEXT("Handler stops accepting data after deinitialize"), Handler.IsInitialized());
     return true;
 }
@@ -302,7 +314,7 @@ bool FBeachEnemyDataEventTest::RunTest(const FString& Parameters)
     TBeachEnemyDataHandler Handler;
     TestTrue(TEXT("Enemy handler initializes"), Handler.Initialize(ConfigPointers, &Hub));
 
-    TUniquePtr<TBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Soldier")));
+    TBeachDataHandle<TBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Soldier")));
     TestTrue(TEXT("Enemy data is created"), Enemy.IsValid());
     TestTrue(TEXT("Base health comes from Config"), FMath::IsNearlyEqual(Enemy->GetHp(), 68.f));
     TestTrue(TEXT("Base speed comes from Config"), FMath::IsNearlyEqual(Enemy->GetRuntimeSpeed(), 215.f));
@@ -347,7 +359,7 @@ bool FBeachEnemyDataResolutionTest::RunTest(const FString& Parameters)
     TBeachEnemyDataHandler Handler;
     TestTrue(TEXT("Enemy handler initializes"), Handler.Initialize(ConfigPointers));
 
-    TUniquePtr<TBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Dragonfly")));
+    TBeachDataHandle<TBeachEnemyData> Enemy = Handler.CreateData(FName(TEXT("Enemy.Dragonfly")));
     TestTrue(TEXT("Dragonfly data is created"), Enemy.IsValid());
 
     Enemy->ConfigureRuntimeStats(135.f, 385.f, 19.f);
@@ -448,8 +460,8 @@ bool FBeachStorageManagerTest::RunTest(const FString& Parameters)
     TArray<const FBeachEnemyConfig*> ConfigPointers = MakeConfigPointers(ConfigObjects);
     TBeachEnemyDataHandler DataHandler;
     TestTrue(TEXT("Data handler initializes"), DataHandler.Initialize(ConfigPointers));
-    TUniquePtr<TBeachEnemyData> Enemy = DataHandler.CreateData(FName(TEXT("Enemy.Soldier")));
-    TestTrue(TEXT("Data queues through template wrapper"), Manager.QueueData(FName(TEXT("Enemy")), *Enemy));
+    TBeachDataHandle<TBeachEnemyData> Enemy = DataHandler.CreateData(FName(TEXT("Enemy.Soldier")));
+    TestTrue(TEXT("Data queues through template wrapper"), Manager.QueueData(FName(TEXT("Enemy")), *Enemy.Pin()));
     Manager.EndFrame();
     const FBeachStorageRecord* EnemyRecord = Manager.FindSaved(Enemy->GetGuid());
     TestTrue(TEXT("Queued data is found by its stable GUID"), EnemyRecord != nullptr);
@@ -476,7 +488,7 @@ bool FBeachCombatDataTest::RunTest(const FString& Parameters)
     TBeachProjectileDataHandler ProjectileHandler;
     const TArray<const FBeachProjectileConfig*> ProjectileConfigs{ProjectileConfigObject.Get()};
     TestTrue(TEXT("Projectile handler initializes"), ProjectileHandler.Initialize(ProjectileConfigs));
-    TUniquePtr<TBeachProjectileData> Projectile = ProjectileHandler.CreateData(BeachConfigIds::ProjectilePlayerCannon);
+    TBeachDataHandle<TBeachProjectileData> Projectile = ProjectileHandler.CreateData(BeachConfigIds::ProjectilePlayerCannon);
     TestTrue(TEXT("Projectile data is created"), Projectile.IsValid());
     TestTrue(TEXT("Projectile base damage is loaded"), FMath::IsNearlyEqual(Projectile->GetDamage(), 34.f));
     TestFalse(TEXT("New projectile is unresolved"), Projectile->IsResolved());
@@ -491,7 +503,7 @@ bool FBeachCombatDataTest::RunTest(const FString& Parameters)
     TBeachTurretDataHandler TurretHandler;
     const TArray<const FBeachTurretConfig*> TurretConfigs{TurretConfigObject.Get()};
     TestTrue(TEXT("Turret handler initializes"), TurretHandler.Initialize(TurretConfigs));
-    TUniquePtr<TBeachTurretData> Turret = TurretHandler.CreateData(BeachConfigIds::TurretPlayer);
+    TBeachDataHandle<TBeachTurretData> Turret = TurretHandler.CreateData(BeachConfigIds::TurretPlayer);
     TestTrue(TEXT("Turret data is created"), Turret.IsValid());
     TestTrue(TEXT("Default sensitivity comes from config"), FMath::IsNearlyEqual(Turret->GetSensitivity(), 0.55f));
     TestTrue(TEXT("Initial shot is ready"), Turret->IsShotReady(0.f));
@@ -573,7 +585,7 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     const TArray<const FBeachCampaignConfig*> Configs{ConfigObject.Get()};
     TestTrue(TEXT("Campaign handler initializes"), Handler.Initialize(Configs));
 
-    TUniquePtr<TBeachCampaignData> Data = Handler.CreateData(BeachConfigIds::CampaignDefault);
+    TBeachDataHandle<TBeachCampaignData> Data = Handler.CreateData(BeachConfigIds::CampaignDefault);
     TestTrue(TEXT("Campaign data is created"), Data.IsValid());
     TestTrue(TEXT("Campaign starts at full base health"), FMath::IsNearlyEqual(Data->GetHealth(), 100.f));
     TestEqual(TEXT("Campaign starts with zero kills"), Data->GetKills(), 0);
@@ -654,7 +666,7 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
     const TArray<const FBeachSupplyConfig*> Configs{ConfigObject.Get()};
     TestTrue(TEXT("Supply handler initializes"), Handler.Initialize(Configs));
 
-    TUniquePtr<TBeachSupplyData> Data = Handler.CreateData(BeachConfigIds::SupplyBattleBuffs);
+    TBeachDataHandle<TBeachSupplyData> Data = Handler.CreateData(BeachConfigIds::SupplyBattleBuffs);
     TestTrue(TEXT("Supply data is created"), Data.IsValid());
     TestFalse(TEXT("No web debuff initially"), Data->IsWebActive(10.f));
     TestFalse(TEXT("No frenzy initially"), Data->IsFrenzyActive(10.f));

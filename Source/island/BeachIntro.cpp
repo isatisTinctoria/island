@@ -114,10 +114,11 @@ void UBeachTravelSession::SaveProfile()
 void UBeachTravelSession::RecordKill(EBeachEnemyKind Kind)
 {
     if (!Profile) return;
-    const TBeachEnemyDataHandler* Handler=nullptr;
-    if (const UBeachDataSubsystem* DataSubsystem=GetSubsystem<UBeachDataSubsystem>())
-        Handler=DataSubsystem->GetEnemyDataHandler();
-    const FBeachEnemyConfig* EnemyConfig=Handler?Handler->GetConfig(BeachEnemyConfigId(Kind)):nullptr;
+    const UBeachDataSubsystem* DataSubsystem=GetSubsystem<UBeachDataSubsystem>();
+    const FBeachEnemyConfig* EnemyConfig=nullptr;
+    if (DataSubsystem)
+        for (const FBeachEnemyConfig* Config:DataSubsystem->GetEnemyConfigs())
+            if (Config && Config->GetConfigId()==BeachEnemyConfigId(Kind)) { EnemyConfig=Config; break; }
     if (!EnemyConfig) return;
     Profile->Gold+=EnemyConfig->GoldReward;
     ++Profile->EnemyKills[static_cast<int32>(Kind)];
@@ -1036,10 +1037,10 @@ void UBeachIntroWidget::UpdateShopAndBestiary()
     auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
     if (!Session || !Session->Profile) return;
     auto* Profile=Session->Profile.Get();
-    const TBeachEnemyDataHandler* EnemyDataHandler=nullptr;
+    TArray<const FBeachEnemyConfig*> EnemyConfigs;
     if (UGameInstance* GameInstance=UGameplayStatics::GetGameInstance(this))
         if (const UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>())
-            EnemyDataHandler=DataSubsystem->GetEnemyDataHandler();
+            EnemyConfigs=DataSubsystem->GetEnemyConfigs();
     SetText(TEXT("ShopBalance"),FString::Printf(TEXT("金币  %d     炸酱面  %d"),Profile->Gold,Profile->NoodleTokens));
     for (int32 I=0;I<static_cast<int32>(EBeachSupply::Count);++I)
     {
@@ -1051,7 +1052,9 @@ void UBeachIntroWidget::UpdateShopAndBestiary()
     int32 Discovered=0;
     for (int32 I=0;I<static_cast<int32>(EBeachEnemyKind::Count);++I)
     {
-        const FBeachEnemyConfig* EnemyConfig=EnemyDataHandler?EnemyDataHandler->GetConfig(BeachEnemyConfigId(static_cast<EBeachEnemyKind>(I))):nullptr;
+        const FBeachEnemyConfig* EnemyConfig=nullptr;
+        for (const FBeachEnemyConfig* Candidate:EnemyConfigs)
+            if (Candidate && Candidate->GetConfigId()==BeachEnemyConfigId(static_cast<EBeachEnemyKind>(I))) { EnemyConfig=Candidate; break; }
         const bool bKnown=Profile->EnemyKills[I]>0 && EnemyConfig;
         if (bKnown) ++Discovered;
         SetText(*FString::Printf(TEXT("EnemyName%d"),I),bKnown?EnemyConfig->DisplayName:TEXT("？？？"));
@@ -1202,6 +1205,5 @@ int32 UBeachRadarWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo
     FSlateDrawElement::MakeLines(DrawElements,Layer+7,Geometry.ToPaintGeometry(),TArray<FVector2D>{Center+Aim*6,Center+Aim*16},ESlateDrawEffect::None,FLinearColor(.4f,1,.6f,1),true,2);
     return Layer+7;
 }
-
 
 

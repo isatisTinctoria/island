@@ -94,23 +94,7 @@ ABeachTurret::ABeachTurret()
 void ABeachTurret::BeginPlay()
 {
     Super::BeginPlay();
-    if (!data.IsValid())
-    {
-        if (UGameInstance* GameInstance=GetGameInstance())
-        {
-            if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetTurretDataHandler())
-                data=DataSubsystem->GetTurretDataHandler()->CreateData(BeachConfigIds::TurretPlayer);
-        }
-    }
-    if (data.IsValid())
-    {
-        if (const UBeachTravelSession* Session=Cast<UBeachTravelSession>(GetGameInstance()))
-            data->SetSensitivity(Session->AimSensitivity);
-    }
-    else
-    {
-        UE_LOG(LogTemp,Error,TEXT("BEACH_TURRET_DATA_MISSING"));
-    }
+    EnsureData();
     if (auto* PC = Cast<APlayerController>(GetController()))
         if (auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
             if (Mapping) Subsystem->AddMappingContext(Mapping,0);
@@ -118,20 +102,31 @@ void ABeachTurret::BeginPlay()
 }
 void ABeachTurret::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    data.Reset();
+    Super::EndPlay(EndPlayReason);
+}
+void ABeachTurret::EnsureData()
+{
     if (data.IsValid())
     {
-        if (UGameInstance* GameInstance=GetGameInstance())
-        {
-            if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetTurretDataHandler())
-                DataSubsystem->GetTurretDataHandler()->DestroyData(data);
-        }
-        if (data.IsValid())
-        {
-            data->OnDestroy();
-            data.Reset();
-        }
+        return;
     }
-    Super::EndPlay(EndPlayReason);
+    ABeachGameMode* GameMode=Mode(this);
+    UBeachLogicCluster* Logic=GameMode?GameMode->GetLogicCluster():nullptr;
+    if (!Logic || !Logic->IsInitialized())
+    {
+        return;
+    }
+    data=Logic->RequestPlayerTurretData();
+    if (data.IsValid())
+    {
+        if (const UBeachTravelSession* Session=Cast<UBeachTravelSession>(GetGameInstance()))
+            Logic->SetTurretSensitivity(data,Session->AimSensitivity);
+    }
+    else
+    {
+        UE_LOG(LogTemp,Error,TEXT("BEACH_TURRET_DATA_MISSING"));
+    }
 }
 void ABeachTurret::SetupPlayerInputComponent(UInputComponent* Input)
 {
@@ -157,8 +152,8 @@ void ABeachTurret::SetupPlayerInputComponent(UInputComponent* Input)
 }
 void ABeachTurret::Look(const FInputActionValue& Value) { AimInput(Value.Get<FVector2D>()); }
 void ABeachTurret::Fire(const FInputActionValue&) { FireInput(); }
-void ABeachTurret::Zoom(const FInputActionValue&) { if (data.IsValid() && Mode(this) && Mode(this)->IsCombatActive() && !Mode(this)->IsFinished()) data->SetZoom(true); }
-void ABeachTurret::EndZoom(const FInputActionValue&) { if (data.IsValid()) data->SetZoom(false); }
+void ABeachTurret::Zoom(const FInputActionValue&) { if (data.IsValid() && Mode(this) && Mode(this)->IsCombatActive() && !Mode(this)->IsFinished() && Mode(this)->GetLogicCluster()) Mode(this)->GetLogicCluster()->SetTurretZoom(data,true); }
+void ABeachTurret::EndZoom(const FInputActionValue&) { if (data.IsValid() && Mode(this) && Mode(this)->GetLogicCluster()) Mode(this)->GetLogicCluster()->SetTurretZoom(data,false); }
 void ABeachTurret::RestartMatch(const FInputActionValue&) { if (Mode(this) && Mode(this)->IsFinished()) Mode(this)->RestartDefence(); }
 void ABeachTurret::PauseKey() { if (auto* GM=Mode(this)) GM->TogglePauseMenu(); }
 void ABeachTurret::UseWine() { UseSupply(EBeachSupply::RiceWine); }
@@ -166,7 +161,7 @@ void ABeachTurret::UseSpicy() { UseSupply(EBeachSupply::SpicyNoodles); }
 void ABeachTurret::UseFire() { UseSupply(EBeachSupply::Firestorm); }
 void ABeachTurret::UseBirds() { UseSupply(EBeachSupply::Birds); }
 void ABeachTurret::UseSupply(EBeachSupply Supply) { if (auto* GM=Mode(this)) GM->UseSupply(Supply); }
-void ABeachTurret::SetSensitivity(float InSensitivity) { if (data.IsValid()) data->SetSensitivity(InSensitivity); }
+void ABeachTurret::SetSensitivity(float InSensitivity) { if (data.IsValid() && Mode(this) && Mode(this)->GetLogicCluster()) Mode(this)->GetLogicCluster()->SetTurretSensitivity(data,InSensitivity); }
 float ABeachTurret::GetSensitivity() const { return data.IsValid() ? data->GetSensitivity() : .55f; }
 void ABeachTurret::ApplyAim(FVector2D MouseDelta)
 {
@@ -213,7 +208,9 @@ void ABeachTurret::SpawnRound(FVector AimPoint)
 {
     if (!data.IsValid() || data->config->ProjectileConfig==nullptr) return;
     auto* GM=Mode(this);
-    data->NotifyShot(GetWorld()->GetTimeSeconds(),GM?GM->FireIntervalScale():1.f);
+    UBeachLogicCluster* Logic=GM?GM->GetLogicCluster():nullptr;
+    if (!Logic || !Logic->IsInitialized()) return;
+    if (!Logic->NotifyTurretShot(data,GetWorld()->GetTimeSeconds(),GM->FireIntervalScale())) return;
     FHitResult AirHit;
     // Aimed air shots use the exact camera ray. A fast airborne target can
     // otherwise leave the muzzle-to-target path before the physical tracer arrives.
@@ -226,21 +223,28 @@ void ABeachTurret::SpawnRound(FVector AimPoint)
             AimPoint=AirHit.ImpactPoint;
         }
     }
-    FActorSpawnParameters Params;
-    Params.Owner=this;
-    Params.Instigator=this;
-    Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    if (auto* Round=GetWorld()->SpawnActor<ABeachProjectile>(ProjectileClass,Muzzle->GetComponentLocation(),(AimPoint-Muzzle->GetComponentLocation()).Rotation(),Params))
+    const TBeachDataHandle<const TBeachProjectileData> ProjectileData=Logic->CreatePlayerProjectileData(GM->RoundDamageScale());
+    if (!ProjectileData.IsValid())
     {
-        if (!Round->data.IsValid())
+        UE_LOG(LogTemp,Error,TEXT("BEACH_PROJECTILE_DATA_MISSING"));
+        return;
+    }
+    const FTransform Transform((AimPoint-Muzzle->GetComponentLocation()).Rotation(),Muzzle->GetComponentLocation());
+    if (auto* Round=GetWorld()->SpawnActorDeferred<ABeachProjectile>(ProjectileClass,Transform,this,this,ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+    {
+        Round->BindData(ProjectileData);
+        UGameplayStatics::FinishSpawningActor(Round,Transform);
+        if (!IsValid(Round))
         {
-            UE_LOG(LogTemp,Error,TEXT("BEACH_PROJECTILE_DATA_MISSING"));
-            Round->Destroy();
+            Logic->ReleaseProjectileData(ProjectileData);
             return;
         }
-        Round->data->ScaleDamage(GM?GM->RoundDamageScale():1.f);
         if (AirTarget) Round->ResolveAirHit(AirTarget,AirHit);
         else if (GM && GM->IsAirCombat()) Round->EnableAirFlight();
+    }
+    else
+    {
+        Logic->ReleaseProjectileData(ProjectileData);
     }
 }
 void ABeachTurret::ShowMuzzleFlash()
@@ -253,6 +257,7 @@ void ABeachTurret::ShowMuzzleFlash()
 void ABeachTurret::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    EnsureData();
     if (GetWorld()->GetTimeSeconds() >= FlashUntil) { FlashMesh->SetVisibility(false); Flash->SetIntensity(0); }
     const float TargetFOV=data.IsValid()?(data->IsZooming()?data->config->ZoomFOV:data->config->AimFOV):85.f;
     Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView,TargetFOV,DeltaSeconds,18));
@@ -279,14 +284,6 @@ ABeachProjectile::ABeachProjectile()
 void ABeachProjectile::BeginPlay()
 {
     Super::BeginPlay();
-    if (!data.IsValid())
-    {
-        if (UGameInstance* GameInstance=GetGameInstance())
-        {
-            if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetProjectileDataHandler())
-                data=DataSubsystem->GetProjectileDataHandler()->CreateData(BeachConfigIds::ProjectilePlayerCannon);
-        }
-    }
     if (data.IsValid())
     {
         const FBeachProjectileConfig* ProjectileConfig=data->config;
@@ -306,24 +303,18 @@ void ABeachProjectile::BeginPlay()
 void ABeachProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (data.IsValid())
-    {
-        if (UGameInstance* GameInstance=GetGameInstance())
-        {
-            if (UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>(); DataSubsystem && DataSubsystem->GetProjectileDataHandler())
-                DataSubsystem->GetProjectileDataHandler()->DestroyData(data);
-        }
-        if (data.IsValid())
-        {
-            data->OnDestroy();
-            data.Reset();
-        }
-    }
+        if (ABeachGameMode* GameMode=Mode(this); GameMode && GameMode->GetLogicCluster())
+            GameMode->GetLogicCluster()->ReleaseProjectileData(data);
+    data.Reset();
     Super::EndPlay(EndPlayReason);
 }
+void ABeachProjectile::BindData(const TBeachDataHandle<const TBeachProjectileData>& InData) { data=InData; }
 void ABeachProjectile::OnHit(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, FVector, const FHitResult& Hit)
 {
     if (!data.IsValid() || data->IsResolved() || Other == GetOwner()) return;
-    data->MarkResolved();
+    ABeachGameMode* GameMode=Mode(this);
+    UBeachLogicCluster* Logic=GameMode?GameMode->GetLogicCluster():nullptr;
+    if (!Logic || !Logic->TryResolveProjectile(data)) return;
     if (HitSound) UGameplayStatics::PlaySoundAtLocation(this,HitSound,Hit.ImpactPoint,.35f,FMath::FRandRange(.85f,1.2f));
     ResolveHit(Other,Hit);
 }
@@ -339,7 +330,7 @@ bool ABeachProjectile::DamageEnemy(AActor* Target)
         return false;
     }
     const float Before=Enemy->data->GetHp();
-    const bool bApplied=Logic->ApplyProjectileDamage(*data,*Enemy->data);
+    const bool bApplied=Logic->ApplyProjectileDamage(data,Enemy->data);
     if (bApplied)
     {
         if (Enemy->IsAirborne())
@@ -350,7 +341,9 @@ bool ABeachProjectile::DamageEnemy(AActor* Target)
 void ABeachProjectile::ResolveAirHit(AActor* Target,const FHitResult& Hit)
 {
     if (!data.IsValid() || data->IsResolved()) return;
-    data->MarkResolved();
+    ABeachGameMode* GameMode=Mode(this);
+    UBeachLogicCluster* Logic=GameMode?GameMode->GetLogicCluster():nullptr;
+    if (!Logic || !Logic->TryResolveProjectile(data)) return;
     // The shot is already resolved by the crosshair. Keep the flying tracer,
     // disable further collision, and end it at the impact distance.
     Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -406,19 +399,6 @@ ABeachEnemy::ABeachEnemy()
 void ABeachEnemy::ConfigureKind(EBeachEnemyKind NewKind)
 {
     Kind=NewKind;
-    if (!data.IsValid())
-    {
-        UGameInstance* GameInstance=UGameplayStatics::GetGameInstance(this);
-        UBeachDataSubsystem* DataSubsystem=GameInstance?GameInstance->GetSubsystem<UBeachDataSubsystem>():nullptr;
-        TBeachEnemyDataHandler* Handler=DataSubsystem?DataSubsystem->GetEnemyDataHandler():nullptr;
-        if (Handler)
-            data=Handler->CreateData(BeachEnemyConfigId(Kind));
-    }
-    if (!data.IsValid())
-    {
-        UE_LOG(LogTemp,Error,TEXT("BEACH_ENEMY_DATA_MISSING kind=%d"),static_cast<int32>(Kind));
-        return;
-    }
     if (Kind==EBeachEnemyKind::Soldier || Kind==EBeachEnemyKind::Runner)
     {
         GetCapsuleComponent()->InitCapsuleSize(35,88);
@@ -468,21 +448,14 @@ void ABeachEnemy::ConfigureKind(EBeachEnemyKind NewKind)
         MountDetails->SetRelativeTransform(FTransform(MountRotation,Offset,FVector(Scale)));
     }
 }
-void ABeachEnemy::ConfigureWaveScaling(float HealthMultiplier,float SpeedMultiplier,float DamageMultiplier)
+void ABeachEnemy::BindData(const TBeachDataHandle<const TBeachEnemyData>& InData)
 {
-    if (data.IsValid())
-    {
-        data->ConfigureRuntimeStats(
-            data->config->MaxHealth*HealthMultiplier,
-            data->config->MoveSpeed*SpeedMultiplier,
-            data->config->ContactDamage*DamageMultiplier);
-    }
+    data=InData;
 }
 void ABeachEnemy::BeginPlay()
 {
     Super::BeginPlay();
-    if (!data.IsValid()) ConfigureKind(Kind);
-    if (!data.IsValid()) return;
+    if (!data.IsValid()) { ConfigureKind(Kind); return; }
     const float MovementSpeed=data->GetRuntimeSpeed();
     LastGroundProgress=GetWorld()->GetTimeSeconds(); NextProgressCheck=LastGroundProgress; GetCharacterMovement()->MaxWalkSpeed=MovementSpeed; GetCharacterMovement()->MaxFlySpeed=MovementSpeed; NextWebTime=GetWorld()->GetTimeSeconds()+data->config->WebInitialDelay; if (IsAirborne()) { GetCharacterMovement()->SetMovementMode(MOVE_Flying); if (auto* Anim=Asset<UAnimationAsset>(TEXT("/Game/Cinematic_Dragonfly/Animations/ANIM_TestSample.ANIM_TestSample"))) WingedMount->PlayAnimation(Anim,true); }
     if (auto* Anim=Asset<UAnimationAsset>((Kind==EBeachEnemyKind::Soldier || Kind==EBeachEnemyKind::Runner)?TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Walk_InPlace.A_MM_Walk_InPlace"):TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Idle.A_MM_Idle"))) { GetMesh()->PlayAnimation(Anim,true); GetMesh()->SetPlayRate(Kind==EBeachEnemyKind::Runner?2.25f:1.22f); }
@@ -624,22 +597,12 @@ void ABeachEnemy::EndPlay(const EEndPlayReason::Type EndPlayReason)
     // A pawn can be destroyed by the world without reaching the defence or
     // receiving a lethal hit (for example, by falling below the map).
     const bool bWasResolved=IsResolved();
-    if (EndPlayReason==EEndPlayReason::Destroyed && !bWasResolved)
-        if (auto* GM=Mode(this)) GM->ReportLostEnemy(this);
-
-    if (data.IsValid())
+    if (EndPlayReason==EEndPlayReason::Destroyed && !bWasResolved && data.IsValid())
     {
-        UGameInstance* GameInstance=UGameplayStatics::GetGameInstance(this);
-        UBeachDataSubsystem* DataSubsystem=GameInstance?GameInstance->GetSubsystem<UBeachDataSubsystem>():nullptr;
-        TBeachEnemyDataHandler* Handler=DataSubsystem?DataSubsystem->GetEnemyDataHandler():nullptr;
-        if (Handler)
-            Handler->DestroyData(data);
-        else
-        {
-            data->OnDestroy();
-            data.Reset();
-        }
+        if (auto* GM=Mode(this); GM && GM->GetLogicCluster())
+            GM->GetLogicCluster()->ReportLostEnemy(data);
     }
+    data.Reset();
     Super::EndPlay(EndPlayReason);
 }
 void ABeachEnemy::CheckGroundProgress()
@@ -677,8 +640,8 @@ void ABeachEnemy::CheckGroundProgress()
 void ABeachEnemy::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (!data.IsValid()) return;
-    if (data->IsResolved())
+    if (!data.IsValid() && !bResolvedPresentation) return;
+    if (bResolvedPresentation || (data.IsValid() && data->IsResolved()))
     {
         if (IsAirborne() && !bAirCrashLanded)
         {
@@ -747,9 +710,9 @@ void ABeachEnemy::CheckReachedDefence()
 {
     auto* Pawn = UGameplayStatics::GetPlayerPawn(this,0);
     const double Distance=Pawn?(IsAirborne()?FVector::Dist(Pawn->GetActorLocation()+FVector(0,0,150),GetActorLocation()):FVector::Dist2D(Pawn->GetActorLocation(),GetActorLocation())):1.e9;
-    if (data.IsValid() && !data->IsResolved() && Pawn && Distance < data->config->DefenceContactDistance) {
-        data->MarkResolved(false);
-        if (auto* GM = Mode(this)) GM->ResolveWaveEnemy(this,false);
+    if (data.IsValid() && !IsResolved() && Pawn && Distance < data->config->DefenceContactDistance) {
+        bResolvedPresentation=true;
+        if (auto* GM = Mode(this); GM && GM->GetLogicCluster()) GM->GetLogicCluster()->ResolveWaveEnemy(data,false);
         Destroy();
     }
 }
@@ -763,15 +726,15 @@ bool ABeachEnemy::ReduceHealth(float Damage)
 {
     if (!data.IsValid()) return false;
     if (auto* GM=Mode(this); GM && GM->GetLogicCluster() && GM->GetLogicCluster()->IsInitialized())
-        return GM->GetLogicCluster()->ApplyEnemyDamage(*data,Damage);
-    return data->ApplyDamage(Damage);
+        return GM->GetLogicCluster()->ApplyEnemyDamage(data,Damage);
+    return false;
 }
 void ABeachEnemy::Die()
 {
-    if (!data.IsValid() || data->IsResolved()) return;
-    data->MarkResolved(true);
+    if (!data.IsValid() || IsResolved()) return;
+    bResolvedPresentation=true;
     const FVector LastVelocity=GetVelocity();
-    if (auto* GM=Mode(this)) GM->ResolveWaveEnemy(this,true);
+    if (auto* GM=Mode(this); GM && GM->GetLogicCluster()) GM->GetLogicCluster()->ResolveWaveEnemy(data,true);
     if (HostileMarker) HostileMarker->SetVisibility(false);
     GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     for (auto& Volume:AirHitVolumes) if (Volume) Volume->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -920,7 +883,7 @@ void ABeachGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
     Super::EndPlay(EndPlayReason);
 }
-TBeachCampaignData* ABeachGameMode::GetCampaignData() const
+const TBeachCampaignData* ABeachGameMode::GetCampaignData() const
 {
     return LogicCluster ? LogicCluster->GetCampaignData() : nullptr;
 }
@@ -1273,11 +1236,11 @@ void ABeachGameMode::ReportEnemy(bool bKilled)
 }
 void ABeachGameMode::ResolveWaveEnemy(ABeachEnemy* Enemy,bool bKilled)
 {
-    if (LogicCluster) LogicCluster->ResolveWaveEnemy(Enemy,bKilled);
+    if (LogicCluster && Enemy && Enemy->data.IsValid()) LogicCluster->ResolveWaveEnemy(Enemy->data,bKilled);
 }
 void ABeachGameMode::ReportLostEnemy(ABeachEnemy* Enemy)
 {
-    if (LogicCluster) LogicCluster->ReportLostEnemy(Enemy);
+    if (LogicCluster && Enemy && Enemy->data.IsValid()) LogicCluster->ReportLostEnemy(Enemy->data);
 }
 bool ABeachGameMode::RecoverGroundEnemy(ABeachEnemy* Enemy,int32 Attempt)
 {
