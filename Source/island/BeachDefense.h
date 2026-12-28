@@ -117,7 +117,7 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class USkeletalMeshComponent> WingedMount;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UPoseableMeshComponent> MountedRider;
     UFUNCTION(BlueprintCallable) void ConfigureKind(EBeachEnemyKind NewKind);
-    void ConfigureAirDifficulty(float InHealth,float InSpeed,float InDamage);
+    void ConfigureWaveScaling(float HealthMultiplier,float SpeedMultiplier,float DamageMultiplier);
     bool IsResolved() const { return data.IsValid() && data->IsResolved(); }
     UFUNCTION(BlueprintPure) float GetHealth() const { return data.IsValid() ? data->GetHp() : 0.f; }
     UFUNCTION(BlueprintPure) float GetMaxHealth() const { return data.IsValid() ? data->GetMaxHp() : 0.f; }
@@ -157,12 +157,14 @@ class ISLAND_API ABeachWebShot : public AActor
     GENERATED_BODY()
 public:
     ABeachWebShot();
-    void Initialize(APawn* InTarget);
+    void Initialize(APawn* InTarget,float InSpeed,float InImpactMargin,float InLifetime);
 protected:
     virtual void Tick(float DeltaSeconds) override;
 private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Web;
     UPROPERTY() TObjectPtr<APawn> Target;
+    float WebSpeed=0;
+    float ImpactMargin=0;
 };
 
 UCLASS(Blueprintable)
@@ -312,6 +314,4 @@ private:
     float HitTargetHealth = 0.f;
     bool bLastHitKilled = false;
 };
-
-
 

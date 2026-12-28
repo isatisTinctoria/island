@@ -20,7 +20,14 @@ public:
         float InMaxHealth,
         float InMoveSpeed,
         float InContactDamage,
-        int32 InGoldReward);
+        int32 InGoldReward,
+        float InDefenceContactDistance,
+        float InWebInitialDelay,
+        float InWebInterval,
+        float InWebRange,
+        float InWebProjectileSpeed,
+        float InWebProjectileLifetime,
+        float InWebImpactMargin);
 
     const FString DisplayName;
     const FString Description;
@@ -29,6 +36,13 @@ public:
     const float MoveSpeed;
     const float ContactDamage;
     const int32 GoldReward;
+    const float DefenceContactDistance;
+    const float WebInitialDelay;
+    const float WebInterval;
+    const float WebRange;
+    const float WebProjectileSpeed;
+    const float WebProjectileLifetime;
+    const float WebImpactMargin;
 
     /**
      * Builds the default enemy configuration objects in C++.

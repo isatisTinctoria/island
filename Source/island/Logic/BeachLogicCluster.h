@@ -103,7 +103,7 @@ public:
 #endif
 
 private:
-    EBeachEnemyKind ChooseEnemyKind() const;
+    EBeachEnemyKind ChooseEnemyKind(const FBeachWaveConfig& WaveConfig, int32 SpawnOffset) const;
     bool FindGroundSpawn(
         const APawn* Pawn,
         float ForwardDistance,
@@ -128,6 +128,7 @@ private:
     TArray<EBeachEnemyKind> RequeuedKinds;
     float NextSpawnTime = 0.f;
     int32 SpawnIndex = 0;
+    int32 WaveSpawnCursor = 0;
     bool bInitialized = false;
 
 #if !UE_BUILD_SHIPPING

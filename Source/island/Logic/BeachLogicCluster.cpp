@@ -15,31 +15,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogBeachLogicCluster, Log, All);
 
-namespace
-{
-    struct FAirWaveDifficulty
-    {
-        int32 Count;
-        float Health;
-        float Speed;
-        float Damage;
-        float Interval;
-        float Distance;
-        float LaneScale;
-        float HeightSpread;
-    };
-
-    const FAirWaveDifficulty& AirWaveDifficulty(int32 Stage, int32 Wave)
-    {
-        static const FAirWaveDifficulty Levels[] = {
-            {6, 100, 300, 15, 2.15f, 3200, 1.35f, 130},
-            {6, 115, 340, 17, 1.85f, 3200, 1.55f, 175},
-            {8, 135, 385, 19, 1.45f, 3100, 1.9f, 220}
-        };
-        return Levels[Stage <= 1 ? 0 : FMath::Clamp(Wave, 1, 2)];
-    }
-}
-
 void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
 {
     if (bInitialized)
@@ -323,7 +298,7 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply, float Now)
 void UBeachLogicCluster::PerformFirestorm()
 {
     ABeachGameMode* GameMode = OwnerGameMode.Get();
-    if (!GameMode)
+    if (!GameMode || !SupplyData.IsValid())
     {
         return;
     }
@@ -335,13 +310,19 @@ void UBeachLogicCluster::PerformFirestorm()
     UWorld* World = GameMode->GetWorld();
     FVector Center = Turret->CalculateAimPoint();
     FVector Offset = Center - Turret->GetActorLocation();
-    if (Offset.Size2D() > 2400 || Offset.Size2D() < 300)
+    const FBeachSupplyConfig* SupplyConfig = SupplyData->config;
+    if (Offset.Size2D() > SupplyConfig->FirestormAimMaxDistance || Offset.Size2D() < SupplyConfig->FirestormAimMinDistance)
     {
-        Center = Turret->GetActorLocation() + Turret->YawPivot->GetForwardVector() * 1500;
+        Center = Turret->GetActorLocation() + Turret->YawPivot->GetForwardVector() * SupplyConfig->FirestormFallbackAimDistance;
     }
     FHitResult Ground;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(FirestormGround), true, Turret);
-    if (World->LineTraceSingleByChannel(Ground, Center + FVector(0, 0, 1500), Center - FVector(0, 0, 2000), ECC_Visibility, Query))
+    if (World->LineTraceSingleByChannel(
+        Ground,
+        Center + FVector(0, 0, SupplyConfig->FirestormGroundProbeUp),
+        Center - FVector(0, 0, SupplyConfig->FirestormGroundProbeDown),
+        ECC_Visibility,
+        Query))
     {
         Center = Ground.ImpactPoint;
     }
@@ -365,21 +346,21 @@ void UBeachLogicCluster::PerformFirestorm()
     TArray<ABeachEnemy*> Targets;
     for (TActorIterator<ABeachEnemy> It(World); It; ++It)
     {
-        if (It->data.IsValid() && It->data->GetHp() > 0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(), Center) < 780)
+        if (It->data.IsValid() && It->data->GetHp() > 0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(), Center) < SupplyConfig->FirestormTargetRadius)
         {
             Targets.Add(*It);
         }
     }
     for (ABeachEnemy* Target : Targets)
     {
-        UGameplayStatics::ApplyDamage(Target, 190.f, Turret->GetController(), Turret, UDamageType::StaticClass());
+        UGameplayStatics::ApplyDamage(Target, SupplyConfig->FirestormDamage, Turret->GetController(), Turret, UDamageType::StaticClass());
     }
 }
 
 void UBeachLogicCluster::PerformBirdStrike()
 {
     ABeachGameMode* GameMode = OwnerGameMode.Get();
-    if (!GameMode)
+    if (!GameMode || !SupplyData.IsValid())
     {
         return;
     }
@@ -389,11 +370,12 @@ void UBeachLogicCluster::PerformBirdStrike()
         return;
     }
     UWorld* World = GameMode->GetWorld();
+    const FBeachSupplyConfig* SupplyConfig = SupplyData->config;
     TArray<ABeachEnemy*> Targets;
     for (TActorIterator<ABeachEnemy> It(World); It; ++It)
     {
         if (It->data.IsValid() && It->data->GetHp() > 0 && It->IsAirborne()
-            && FVector::Dist(It->GetActorLocation(), Turret->GetActorLocation()) < 4500)
+            && FVector::Dist(It->GetActorLocation(), Turret->GetActorLocation()) < SupplyConfig->BirdStrikeSearchRadius)
         {
             Targets.Add(*It);
         }
@@ -411,7 +393,7 @@ void UBeachLogicCluster::PerformBirdStrike()
                 Bird->Initialize(Destination);
             }
         }
-        UGameplayStatics::ApplyDamage(Target, 190.f, Turret->GetController(), Turret, UDamageType::StaticClass());
+        UGameplayStatics::ApplyDamage(Target, SupplyConfig->BirdStrikeDamage, Turret->GetController(), Turret, UDamageType::StaticClass());
     }
     if (Targets.IsEmpty())
     {
@@ -536,33 +518,22 @@ bool UBeachLogicCluster::IsEnemyLive(const ABeachEnemy* Enemy) const
     return Enemy != nullptr && LiveEnemies.Contains(TWeakObjectPtr<ABeachEnemy>(const_cast<ABeachEnemy*>(Enemy)));
 }
 
-EBeachEnemyKind UBeachLogicCluster::ChooseEnemyKind() const
+EBeachEnemyKind UBeachLogicCluster::ChooseEnemyKind(const FBeachWaveConfig& WaveConfig, int32 SpawnOffset) const
 {
-    if (!CampaignData.IsValid())
+    for (const FBeachSpawnGroupConfig& Group : WaveConfig.SpawnGroups)
     {
-        return EBeachEnemyKind::Soldier;
+        if (SpawnOffset < Group.Count)
+        {
+            const FName ConfigId = Group.EnemyConfig != nullptr ? Group.EnemyConfig->GetConfigId() : NAME_None;
+            if (ConfigId == FName(TEXT("Enemy.Runner"))) return EBeachEnemyKind::Runner;
+            if (ConfigId == FName(TEXT("Enemy.Ant"))) return EBeachEnemyKind::Ant;
+            if (ConfigId == FName(TEXT("Enemy.Spider"))) return EBeachEnemyKind::Spider;
+            if (ConfigId == FName(TEXT("Enemy.Dragonfly"))) return EBeachEnemyKind::Dragonfly;
+            return EBeachEnemyKind::Soldier;
+        }
+        SpawnOffset -= Group.Count;
     }
-    if (CampaignData->IsAirCombat())
-    {
-        return EBeachEnemyKind::Dragonfly;
-    }
-
-    const int32 Wave = CampaignData->GetWave();
-    const int32 Stage = CampaignData->GetStage();
-    const int32 Pattern = SpawnIndex % 6;
-    if (Stage == 1)
-    {
-        return Wave > 1 && Pattern % 3 == 1 ? EBeachEnemyKind::Runner : EBeachEnemyKind::Soldier;
-    }
-    if (Stage == 2)
-    {
-        if (Pattern == 2 || Pattern == 5) return EBeachEnemyKind::Ant;
-        if (Pattern == 4 && Wave >= 2) return EBeachEnemyKind::Spider;
-        return Pattern == 1 ? EBeachEnemyKind::Runner : EBeachEnemyKind::Soldier;
-    }
-    if (Pattern == 1 || Pattern == 4) return EBeachEnemyKind::Spider;
-    if (Pattern == 2 || Pattern == 5) return EBeachEnemyKind::Ant;
-    return Pattern == 0 ? EBeachEnemyKind::Runner : EBeachEnemyKind::Soldier;
+    return EBeachEnemyKind::Soldier;
 }
 
 void UBeachLogicCluster::RefreshLiveEnemies()
@@ -610,7 +581,7 @@ void UBeachLogicCluster::StartNextSegment()
         GameMode->PlayStageLandingPresentation();
         UE_LOG(LogTemp, Display, TEXT("CAMPAIGN_LANDING station=%d"), CampaignData->GetStage());
     }
-    else if (CampaignData->GetStage() < 3)
+    else if (CampaignData->GetStage() < CampaignData->config->Stages.Num())
     {
         GameMode->EndCombatForTravel();
         GameMode->PlayStageFlightPresentation(CampaignData->GetStage() + 1);
@@ -625,29 +596,34 @@ void UBeachLogicCluster::StartNextSegment()
 void UBeachLogicCluster::UpdateWaves()
 {
     ABeachGameMode* GameMode = OwnerGameMode.Get();
-    if (!bInitialized || !CampaignData.IsValid() || !GameMode)
+    if (!bInitialized || !CampaignData.IsValid() || !GameMode || !CampaignData->config)
     {
         return;
     }
 
     RefreshLiveEnemies();
     const float Now = GameMode->GetWorld()->GetTimeSeconds();
+    const FBeachStageConfig* StageConfig = CampaignData->GetStageConfig();
+    if (!StageConfig)
+    {
+        return;
+    }
+    const bool bAirCombat = CampaignData->IsAirCombat();
+    const TArray<FBeachWaveConfig>& WaveList = bAirCombat ? StageConfig->AirWaves : StageConfig->GroundWaves;
     if (CampaignData->GetActiveEnemies() == 0
         && CampaignData->GetRemaining() == 0
         && Now >= CampaignData->GetNextWaveTime())
     {
-        if (CampaignData->GetWave() >= CampaignData->GetTotalWaves())
+        if (CampaignData->GetWave() >= WaveList.Num())
         {
             StartNextSegment();
             return;
         }
 
         const int32 Stage = CampaignData->GetStage();
-        const int32 NextWave = CampaignData->GetWave() + 1;
-        const int32 Count = CampaignData->IsAirCombat()
-            ? AirWaveDifficulty(Stage, NextWave).Count
-            : 3 + Stage * 2 + NextWave;
-        CampaignData->StartNextWave(Count);
+        const FBeachWaveConfig& NextWave = WaveList[CampaignData->GetWave()];
+        CampaignData->StartNextWave(NextWave.GetEnemyCount());
+        WaveSpawnCursor = 0;
         NextSpawnTime = Now;
         UE_LOG(
             LogTemp,
@@ -657,19 +633,19 @@ void UBeachLogicCluster::UpdateWaves()
             Stage,
             CampaignData->IsAirCombat(),
             CampaignData->GetRemaining());
-        if (CampaignData->IsAirCombat())
+        if (bAirCombat && !NextWave.SpawnGroups.IsEmpty() && NextWave.SpawnGroups[0].EnemyConfig != nullptr)
         {
-            const FAirWaveDifficulty& Air = AirWaveDifficulty(Stage, CampaignData->GetWave());
+            const FBeachEnemyConfig* EnemyConfig = NextWave.SpawnGroups[0].EnemyConfig;
             UE_LOG(
                 LogTemp,
                 Display,
                 TEXT("AIR_WAVE_TUNING station=%d wave=%d health=%.0f speed=%.0f damage=%.0f interval=%.2f"),
                 Stage,
                 CampaignData->GetWave(),
-                Air.Health,
-                Air.Speed,
-                Air.Damage,
-                Air.Interval);
+                EnemyConfig->MaxHealth * NextWave.HealthMultiplier,
+                EnemyConfig->MoveSpeed * NextWave.SpeedMultiplier,
+                EnemyConfig->ContactDamage * NextWave.DamageMultiplier,
+                NextWave.SpawnInterval);
         }
     }
 
@@ -684,28 +660,39 @@ void UBeachLogicCluster::UpdateWaves()
         return;
     }
 
+    const FBeachWaveConfig* WaveConfig = CampaignData->GetWaveConfig();
+    if (!WaveConfig)
+    {
+        return;
+    }
+    const FBeachSpawnRulesConfig& Rules = CampaignData->config->SpawnRules;
     const int32 Stage = CampaignData->GetStage();
-    const int32 Wave = CampaignData->GetWave();
-    const bool bAirCombat = CampaignData->IsAirCombat();
     const bool bReplacement = !RequeuedKinds.IsEmpty();
-    const EBeachEnemyKind Kind = bReplacement ? RequeuedKinds[0] : ChooseEnemyKind();
+    const EBeachEnemyKind Kind = bReplacement ? RequeuedKinds[0] : ChooseEnemyKind(*WaveConfig, WaveSpawnCursor);
     const bool Mounted = Kind == EBeachEnemyKind::Ant || Kind == EBeachEnemyKind::Spider || Kind == EBeachEnemyKind::Dragonfly;
-    const float HalfHeight = Mounted ? 125.f : 88.f;
-    const float Radius = Mounted ? 75.f : 35.f;
-    static const float Lanes[] = {0, -220, 220, -420, 420};
-    const FAirWaveDifficulty& Air = AirWaveDifficulty(Stage, Wave);
-    const float Lateral = Lanes[SpawnIndex % UE_ARRAY_COUNT(Lanes)] * (bAirCombat ? Air.LaneScale : (Mounted ? 1.35f : 1.f));
-    FVector Spawn = Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * (bAirCombat ? Air.Distance : 2200) + Pawn->GetActorRightVector() * Lateral;
+    const float HalfHeight = Mounted ? Rules.MountedSpawnHalfHeight : Rules.InfantrySpawnHalfHeight;
+    const float Radius = Mounted ? Rules.MountedSpawnRadius : Rules.InfantrySpawnRadius;
+    if (Rules.LaneOffsets.IsEmpty())
+    {
+        return;
+    }
+    const float LaneOffset = Rules.LaneOffsets[SpawnIndex % Rules.LaneOffsets.Num()];
+    const float GroundLaneScale = Mounted ? Rules.MountedLaneScale : 1.f;
+    const float LaneScale = WaveConfig->LaneScale * (bAirCombat ? 1.f : GroundLaneScale);
+    const float Lateral = LaneOffset * LaneScale;
+    FVector Spawn = Pawn->GetActorLocation()
+        + Pawn->GetActorForwardVector() * WaveConfig->SpawnDistance
+        + Pawn->GetActorRightVector() * Lateral;
     if (bAirCombat)
     {
-        Spawn.Z += 200 + ((SpawnIndex % 3) - 1) * Air.HeightSpread;
+        Spawn.Z += WaveConfig->HeightOffset + ((SpawnIndex % FMath::Max(1, Rules.AirHeightPatternSize)) - 1) * WaveConfig->HeightSpread;
     }
-    else if (!FindGroundSpawn(Pawn, 2200, Lateral, Radius, HalfHeight, nullptr, Spawn))
+    else if (!FindGroundSpawn(Pawn, WaveConfig->SpawnDistance, Lateral, Radius, HalfHeight, nullptr, Spawn))
     {
-        if (!FindGroundSpawn(Pawn, 1000, Lateral, Radius, HalfHeight, nullptr, Spawn))
+        if (!FindGroundSpawn(Pawn, Rules.FallbackGroundDistance, Lateral, Radius, HalfHeight, nullptr, Spawn))
         {
             // Existing living enemies may temporarily occupy every safe lane.
-            NextSpawnTime = Now + .4f;
+            NextSpawnTime = Now + Rules.SpawnRetryDelay;
             return;
         }
     }
@@ -719,10 +706,7 @@ void UBeachLogicCluster::UpdateWaves()
     if (ABeachEnemy* Enemy = GameMode->GetWorld()->SpawnActorDeferred<ABeachEnemy>(Class, Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
     {
         Enemy->ConfigureKind(Kind);
-        if (bAirCombat)
-        {
-            Enemy->ConfigureAirDifficulty(Air.Health, Air.Speed, Air.Damage);
-        }
+        Enemy->ConfigureWaveScaling(WaveConfig->HealthMultiplier, WaveConfig->SpeedMultiplier, WaveConfig->DamageMultiplier);
 
         // Register before BeginPlay: even a pawn destroyed during spawning
         // must be accounted for exactly once and replaced if necessary.
@@ -732,6 +716,10 @@ void UBeachLogicCluster::UpdateWaves()
         if (bReplacement)
         {
             RequeuedKinds.RemoveAt(0);
+        }
+        else
+        {
+            ++WaveSpawnCursor;
         }
         UGameplayStatics::FinishSpawningActor(Enemy, Transform);
         if (IsValid(Enemy) && !Enemy->IsActorBeingDestroyed())
@@ -770,7 +758,7 @@ void UBeachLogicCluster::UpdateWaves()
 #endif
         }
     }
-    NextSpawnTime = Now + (bAirCombat ? Air.Interval : FMath::Max(.85f, 1.75f - Stage * .13f - Wave * .1f));
+    NextSpawnTime = Now + WaveConfig->SpawnInterval;
 }
 
 bool UBeachLogicCluster::FindGroundSpawn(
@@ -782,7 +770,7 @@ bool UBeachLogicCluster::FindGroundSpawn(
     const AActor* Ignore,
     FVector& Result) const
 {
-    if (!Pawn || !OwnerGameMode.IsValid())
+    if (!Pawn || !OwnerGameMode.IsValid() || !CampaignData.IsValid() || !CampaignData->config)
     {
         return false;
     }
@@ -795,8 +783,7 @@ bool UBeachLogicCluster::FindGroundSpawn(
     const FVector Origin = Pawn->GetActorLocation();
     const FVector Forward = Pawn->GetActorForwardVector();
     const FVector Right = Pawn->GetActorRightVector();
-    const float DistanceOffsets[] = {0, -280, 280, -560, 560, -840, 840};
-    const float LaneOffsets[] = {0, -220, 220, -440, 440, -660, 660};
+    const FBeachSpawnRulesConfig& Rules = CampaignData->config->SpawnRules;
     FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(SafeGroundSpawn), true, Pawn);
     FCollisionQueryParams ClearanceQuery(SCENE_QUERY_STAT(SafeGroundClearance), false, Pawn);
     if (Ignore)
@@ -806,26 +793,26 @@ bool UBeachLogicCluster::FindGroundSpawn(
     }
     const FCollisionObjectQueryParams GroundObjects(ECC_WorldStatic);
     const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Radius, HalfHeight);
-    for (const float DistanceOffset : DistanceOffsets)
+    for (const float DistanceOffset : Rules.SearchDistanceOffsets)
     {
         const float Distance = ForwardDistance + DistanceOffset;
-        if (Distance < 550 || Distance > 3000)
+        if (Distance < Rules.SearchMinDistance || Distance > Rules.SearchMaxDistance)
         {
             continue;
         }
-        for (const float LaneOffset : LaneOffsets)
+        for (const float LaneOffset : Rules.SearchLateralOffsets)
         {
             FVector Candidate = Origin + Forward * Distance + Right * (Lateral + LaneOffset);
             FHitResult Ground;
-            if (!World->LineTraceSingleByObjectType(Ground, Candidate + FVector(0, 0, 1200), Candidate - FVector(0, 0, 1800), GroundObjects, GroundQuery))
+            if (!World->LineTraceSingleByObjectType(Ground, Candidate + FVector(0, 0, Rules.ProbeUp), Candidate - FVector(0, 0, Rules.ProbeDown), GroundObjects, GroundQuery))
             {
                 continue;
             }
-            if (Ground.ImpactNormal.Z < .60f || FMath::Abs(Ground.ImpactPoint.Z - Origin.Z) > 480.f)
+            if (Ground.ImpactNormal.Z < Rules.MinGroundNormalZ || FMath::Abs(Ground.ImpactPoint.Z - Origin.Z) > Rules.MaxHeightFromOrigin)
             {
                 continue;
             }
-            Candidate.Z = Ground.ImpactPoint.Z + HalfHeight + 8;
+            Candidate.Z = Ground.ImpactPoint.Z + HalfHeight + Rules.GroundClearance;
             if (World->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, ECC_Pawn, Capsule, ClearanceQuery))
             {
                 continue;
@@ -839,7 +826,8 @@ bool UBeachLogicCluster::FindGroundSpawn(
 
 bool UBeachLogicCluster::RecoverGroundEnemy(ABeachEnemy* Enemy, int32 Attempt)
 {
-    if (!Enemy || !CampaignData.IsValid() || !LiveEnemies.Contains(TWeakObjectPtr<ABeachEnemy>(Enemy)) || Enemy->IsResolved())
+    if (!Enemy || !CampaignData.IsValid() || !CampaignData->config
+        || !LiveEnemies.Contains(TWeakObjectPtr<ABeachEnemy>(Enemy)) || Enemy->IsResolved())
     {
         return false;
     }
@@ -850,8 +838,12 @@ bool UBeachLogicCluster::RecoverGroundEnemy(ABeachEnemy* Enemy, int32 Attempt)
     }
 
     const FVector Before = Enemy->GetActorLocation();
-    const float DesiredDistance = FMath::Max(650.f, 1700.f - 300.f * Attempt);
-    const float Lane = FMath::Clamp(FVector::DotProduct(Before - Pawn->GetActorLocation(), Pawn->GetActorRightVector()), -420., 420.);
+    const FBeachSpawnRulesConfig& Rules = CampaignData->config->SpawnRules;
+    const float DesiredDistance = FMath::Max(Rules.RecoverMinDistance, Rules.RecoverBaseDistance - Rules.RecoverDistanceStep * Attempt);
+    const float Lane = FMath::Clamp(
+        FVector::DotProduct(Before - Pawn->GetActorLocation(), Pawn->GetActorRightVector()),
+        -Rules.RecoverLateralClamp,
+        Rules.RecoverLateralClamp);
     const auto* Capsule = Enemy->GetCapsuleComponent();
     FVector Destination;
     if (!FindGroundSpawn(Pawn, DesiredDistance, Lane, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight(), Enemy, Destination))

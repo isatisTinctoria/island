@@ -1,7 +1,7 @@
 # 海岛防御架构现状
 
 当前分支 `dev-0.1.0` 已完成“基础框架 + 数据缓存与存储基础层 + 敌人/炮台/炮弹
-数据迁移 + 关卡波次与结算逻辑迁移 + 补给/Buff 运行时状态迁移”。经济、玩家
+数据迁移 + 关卡波次与结算逻辑迁移 + 补给/Buff 运行时状态迁移 + 局内战斗数值配置化收尾”。经济、玩家
 存档、序章和大部分 UI 仍在旧代码中运行；按约定暂不迁移玩家存档，UI 层暂不重构。
 
 ## 分层
@@ -27,11 +27,11 @@
 Source/island/Config/
     BeachConfig.h                 不可变配置基类
     BeachConfigIds.h              核心配置 ID
-    BeachEnemyConfig.h/.cpp       五类敌人的不可变配置
+    BeachEnemyConfig.h/.cpp       五类敌人的数值、奖励与蛛网能力配置
     BeachProjectileConfig.h/.cpp  炮弹伤害/飞行速度/寿命配置
     BeachTurretConfig.h/.cpp      炮台射速/视野/俯仰/灵敏度配置
-    BeachCampaignConfig.h/.cpp    基地生命/开波延迟/波间等待/空战修复配置
-    BeachSupplyConfig.h/.cpp      蛛网/狂暴/米酒/提示消息的运行时参数
+    BeachCampaignConfig.h/.cpp    关卡规则、波次配方、阶段与生成/回收规则
+    BeachSupplyConfig.h/.cpp      补给、蛛网/狂暴、喷火/飞鸟范围技能参数
 Source/island/Data/
     BeachCacheData.h/.cpp          variant 缓存值与强类型读写
     BeachData.h                    TBeachData<TConfig> 生命周期
@@ -49,7 +49,7 @@ Source/island/Data/
 Source/island/Events/
     BeachEventHub.h                强类型事件中心
 Source/island/Logic/
-    BeachLogicCluster.h/.cpp       逻辑聚类骨架
+    BeachLogicCluster.h/.cpp       跨模块逻辑与配置执行入口
 Source/island/Storage/
     BeachStorageManager.h/.cpp     存储管理器与后端接口
 Source/island/System/
@@ -70,10 +70,17 @@ Source/island/Tests/
   射速、开镜 FOV、缩放灵敏度倍率、地面/空中俯仰限位和辅助瞄准半径均来自
   配置。`ProjectileClass`、网格、材质和声音仍是 Object 的表现层引用。
 - `FBeachCampaignConfig` 提供基地最大生命、开战延迟、波间等待、空战后的
-  生命修复和默认波数；敌人生成配方和难度表暂仍由 LogicCluster 编排。
+  生命修复。`Stages` 显式定义 3 个阶段的 10 个波次与 83 个敌人的完整配方：
+  `FBeachStageConfig` 区分地面/空战波次，`FBeachWaveConfig` 持有按顺序执行的
+  `FBeachSpawnGroupConfig`（只能引用 `FBeachEnemyConfig`）、生成间隔、距离、
+  高度、分路、生命/速度/伤害倍率。`FBeachSpawnRulesConfig` 保存分路表、地面
+  探测范围、高度/坡度约束、生成胶囊尺寸、地面回收阈值等放置与回收规则。
 - `FBeachSupplyConfig` 提供蛛网持续时间/射速倍率、狂暴持续时间/射速与伤害
-  倍率、米酒治疗量和提示消息持续时间。商店价格与玩家物资数量仍由旧
+  倍率、米酒治疗量、提示消息持续时间，以及喷火/飞鸟伤害、目标半径、施法
+  距离与喷火地面探测范围。商店价格与玩家物资数量仍由旧
   `FBeachSupplySpec`/`UBeachTravelSession` 管理。
+- `FBeachEnemyConfig` 除基础数值外，也配置冲撞到达距离、蛛网初始/后续冷却、
+  射程、弹速、寿命与命中余量。蛛网持续时间/减速倍率仍由 SupplyConfig 持有。
 
 ## Data 与 Cache
 
@@ -215,7 +222,7 @@ MakeUnique<TData>()
   或修改敌人生命；命中仍由 `BP_Projectile` 的 `ResolveHit -> DamageEnemy`
   旧接口驱动，因此现有蓝图资产无需重生成。
 - `UBeachLogicCluster` 现在持有 `TUniquePtr<TBeachCampaignData>` 和活跃敌人名单，
-  接管以下规则：选择敌人种类与位置、波次计数与生成间隔、空战难度、敌人丢失
+  接管以下规则：按 WaveConfig 的顺序生成敌人、读取生成间隔/位置/缩放、敌人丢失
   重排、敌人到达基地扣血、击杀计数器、通过旧档案接口发金币/图鉴奖励、
   阶段飞行/降落切换、空战胜利回血、基地生命归零失败、通关奖励与结局触发。
 - `ABeachGameMode` 不再保存 Kills/Wave/Health/Stage/NextWaveTime 等玩法状态；
@@ -247,6 +254,11 @@ MakeUnique<TData>()
 - 关卡运行时数据迁入 `TBeachCampaignData`；死亡奖励、基地扣血、击杀计数、
   波次/阶段推进和最终胜负已由 LogicCluster 处理。
 - 补给/Buff 运行时状态迁入 `TBeachSupplyData`；商店/背包数量/玩家存档保持旧实现。
+- 波次编排、敌人配方、空战难度表、波次人数公式、生成位置/分路、地面回收
+  阈值、蛛网能力、接触距离、喷火/飞鸟伤害与范围等局内玩法数值已配置化；
+  LogicCluster 不再持有这些数值表或按阶段硬编码人数公式。
+- 表现性常量仍留在 Object/Logic 的表现触发处（特效网格/比例、粒子数量与
+  时间、动画时长、相机/输入布局、碰撞体几何等），不进入玩法平衡 Config。
 
 待办：
 
@@ -268,3 +280,7 @@ MakeUnique<TData>()
   空战回血、通关结局均正常，无运行时错误。
 - `-BeachCampaignUITest` 真实补给路径执行了暂停/恢复、蛛网、米酒、火鸡面
   和喷火，日志产生 3 次 `CAMPAIGN_SUPPLY used` 且无错误；UI 代码未改动。
+- 局内数值配置化收尾后再次验证：8 项测试全部通过；`-BeachDemo` 的 10 个波次
+  按配置生成 83 个敌人，类型计数为 Soldier=23、Runner=10、Ant=17、Spider=13、
+  Dragonfly=20，最终 `victory=1 kills=83 health=100`；空战倍率日志为
+  100/300/15、115/340/17、135/385/19，与旧难度表一致。

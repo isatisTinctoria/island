@@ -468,11 +468,15 @@ void ABeachEnemy::ConfigureKind(EBeachEnemyKind NewKind)
         MountDetails->SetRelativeTransform(FTransform(MountRotation,Offset,FVector(Scale)));
     }
 }
-void ABeachEnemy::ConfigureAirDifficulty(float InHealth,float InSpeed,float InDamage)
+void ABeachEnemy::ConfigureWaveScaling(float HealthMultiplier,float SpeedMultiplier,float DamageMultiplier)
 {
-    if (!IsAirborne()) return;
     if (data.IsValid())
-        data->ConfigureRuntimeStats(InHealth,InSpeed,InDamage);
+    {
+        data->ConfigureRuntimeStats(
+            data->config->MaxHealth*HealthMultiplier,
+            data->config->MoveSpeed*SpeedMultiplier,
+            data->config->ContactDamage*DamageMultiplier);
+    }
 }
 void ABeachEnemy::BeginPlay()
 {
@@ -480,7 +484,7 @@ void ABeachEnemy::BeginPlay()
     if (!data.IsValid()) ConfigureKind(Kind);
     if (!data.IsValid()) return;
     const float MovementSpeed=data->GetRuntimeSpeed();
-    LastGroundProgress=GetWorld()->GetTimeSeconds(); NextProgressCheck=LastGroundProgress+1.f; GetCharacterMovement()->MaxWalkSpeed=MovementSpeed; GetCharacterMovement()->MaxFlySpeed=MovementSpeed; NextWebTime=GetWorld()->GetTimeSeconds()+2.7f; if (IsAirborne()) { GetCharacterMovement()->SetMovementMode(MOVE_Flying); if (auto* Anim=Asset<UAnimationAsset>(TEXT("/Game/Cinematic_Dragonfly/Animations/ANIM_TestSample.ANIM_TestSample"))) WingedMount->PlayAnimation(Anim,true); }
+    LastGroundProgress=GetWorld()->GetTimeSeconds(); NextProgressCheck=LastGroundProgress; GetCharacterMovement()->MaxWalkSpeed=MovementSpeed; GetCharacterMovement()->MaxFlySpeed=MovementSpeed; NextWebTime=GetWorld()->GetTimeSeconds()+data->config->WebInitialDelay; if (IsAirborne()) { GetCharacterMovement()->SetMovementMode(MOVE_Flying); if (auto* Anim=Asset<UAnimationAsset>(TEXT("/Game/Cinematic_Dragonfly/Animations/ANIM_TestSample.ANIM_TestSample"))) WingedMount->PlayAnimation(Anim,true); }
     if (auto* Anim=Asset<UAnimationAsset>((Kind==EBeachEnemyKind::Soldier || Kind==EBeachEnemyKind::Runner)?TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Walk_InPlace.A_MM_Walk_InPlace"):TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Idle.A_MM_Idle"))) { GetMesh()->PlayAnimation(Anim,true); GetMesh()->SetPlayRate(Kind==EBeachEnemyKind::Runner?2.25f:1.22f); }
     if (Kind==EBeachEnemyKind::Ant || Kind==EBeachEnemyKind::Spider || Kind==EBeachEnemyKind::Dragonfly)
     {
@@ -643,19 +647,22 @@ void ABeachEnemy::CheckGroundProgress()
     if (!data.IsValid() || IsAirborne() || data->IsResolved()) return;
     const float Now=GetWorld()->GetTimeSeconds();
     if (Now<NextProgressCheck) return;
-    NextProgressCheck=Now+1.f;
     auto* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
     auto* GM=Mode(this);
     if (!Pawn || !GM) return;
+    const TBeachCampaignData* Campaign=GM->GetCampaignData();
+    if (!Campaign || !Campaign->config) return;
+    const FBeachSpawnRulesConfig& Rules=Campaign->config->SpawnRules;
+    NextProgressCheck=Now+Rules.GroundProgressCheckInterval;
     const FVector Position=GetActorLocation();
     const double Distance=FVector::Dist2D(Position,Pawn->GetActorLocation());
-    const bool bOutOfArea=Distance>4500 || FMath::Abs(Position.Z-Pawn->GetActorLocation().Z)>750;
-    if (Distance<BestGroundDistance-100.)
+    const bool bOutOfArea=Distance>Rules.GroundOutOfAreaDistance || FMath::Abs(Position.Z-Pawn->GetActorLocation().Z)>Rules.GroundOutOfAreaHeight;
+    if (Distance<BestGroundDistance-Rules.GroundProgressStep)
     {
         BestGroundDistance=Distance;
         LastGroundProgress=Now;
     }
-    if (!bOutOfArea && Now-LastGroundProgress<5.f) return;
+    if (!bOutOfArea && Now-LastGroundProgress<Rules.GroundStuckTime) return;
     ++GroundRecoveryAttempts;
     if (GM->RecoverGroundEnemy(this,GroundRecoveryAttempts))
     {
@@ -716,13 +723,13 @@ void ABeachEnemy::Tick(float DeltaSeconds)
         if (Kind==EBeachEnemyKind::Spider && GetWorld()->GetTimeSeconds()>=NextWebTime)
         {
             auto* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
-            if (Pawn && FVector::DistSquared(Pawn->GetActorLocation(),GetActorLocation())<FMath::Square(2100.))
+            if (Pawn && FVector::DistSquared(Pawn->GetActorLocation(),GetActorLocation())<FMath::Square(data->config->WebRange))
             {
                 FActorSpawnParameters Params; Params.Owner=this;
                 Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
                 if (auto* Shot=GetWorld()->SpawnActor<ABeachWebShot>(GetActorLocation()+FVector(0,0,40),GetActorRotation(),Params))
-                    Shot->Initialize(Pawn);
-                NextWebTime=GetWorld()->GetTimeSeconds()+3.5f;
+                    Shot->Initialize(Pawn,data->config->WebProjectileSpeed,data->config->WebImpactMargin,data->config->WebProjectileLifetime);
+                NextWebTime=GetWorld()->GetTimeSeconds()+data->config->WebInterval;
             }
         }
     }
@@ -740,7 +747,7 @@ void ABeachEnemy::CheckReachedDefence()
 {
     auto* Pawn = UGameplayStatics::GetPlayerPawn(this,0);
     const double Distance=Pawn?(IsAirborne()?FVector::Dist(Pawn->GetActorLocation()+FVector(0,0,150),GetActorLocation()):FVector::Dist2D(Pawn->GetActorLocation(),GetActorLocation())):1.e9;
-    if (data.IsValid() && !data->IsResolved() && Pawn && Distance < 285) {
+    if (data.IsValid() && !data->IsResolved() && Pawn && Distance < data->config->DefenceContactDistance) {
         data->MarkResolved(false);
         if (auto* GM = Mode(this)) GM->ResolveWaveEnemy(this,false);
         Destroy();
@@ -812,17 +819,22 @@ ABeachWebShot::ABeachWebShot()
         Web->SetRelativeScale3D(FVector(Scale));
         Web->SetRelativeLocation(-B.Origin*Scale);
     }
-    InitialLifeSpan=5.f;
 }
-void ABeachWebShot::Initialize(APawn* InTarget) { Target=InTarget; }
+void ABeachWebShot::Initialize(APawn* InTarget,float InSpeed,float InImpactMargin,float InLifetime)
+{
+    Target=InTarget;
+    WebSpeed=InSpeed;
+    ImpactMargin=InImpactMargin;
+    SetLifeSpan(InLifetime);
+}
 void ABeachWebShot::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (!IsValid(Target) || !Mode(this) || !Mode(this)->IsCombatActive()) { Destroy(); return; }
     const FVector Destination=Target->GetActorLocation()+FVector(0,0,150);
     const FVector Delta=Destination-GetActorLocation();
-    const float Step=680*DeltaSeconds;
-    if (Delta.Size()<=Step+110)
+    const float Step=WebSpeed*DeltaSeconds;
+    if (Delta.Size()<=Step+ImpactMargin)
     {
         Mode(this)->ApplyWebDebuff();
         Destroy();
@@ -1252,7 +1264,7 @@ void ABeachGameMode::ReportEnemy(bool bKilled)
     {
         ABeachEnemy* Enemy=*It;
         if (!Enemy->data.IsValid() || !LogicCluster || !LogicCluster->IsEnemyLive(Enemy)) continue;
-        if ((bKilled && Enemy->data->GetHp()<=0) || (!bKilled && Pawn && FVector::Dist2D(Pawn->GetActorLocation(),Enemy->GetActorLocation())<285))
+        if ((bKilled && Enemy->data->GetHp()<=0) || (!bKilled && Pawn && FVector::Dist2D(Pawn->GetActorLocation(),Enemy->GetActorLocation())<Enemy->data->config->DefenceContactDistance))
         {
             if (bKilled) Enemy->Die(); else Enemy->CheckReachedDefence();
             break;

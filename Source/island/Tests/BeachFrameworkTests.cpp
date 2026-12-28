@@ -523,7 +523,52 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
 {
-    TUniquePtr<FBeachCampaignConfig> ConfigObject = FBeachCampaignConfig::CreateDefaultConfig();
+    TArray<TUniquePtr<FBeachEnemyConfig>> EnemyConfigObjects = FBeachEnemyConfig::CreateDefaultConfigs();
+    TArray<const FBeachEnemyConfig*> EnemyConfigs;
+    for (const TUniquePtr<FBeachEnemyConfig>& Enemy : EnemyConfigObjects)
+    {
+        EnemyConfigs.Add(Enemy.Get());
+    }
+    TUniquePtr<FBeachCampaignConfig> ConfigObject = FBeachCampaignConfig::CreateDefaultConfig(EnemyConfigs);
+    TestTrue(TEXT("Default campaign config builds from enemy configs"), ConfigObject.IsValid());
+    TestEqual(TEXT("Campaign defines three stages"), ConfigObject->Stages.Num(), 3);
+    const FBeachStageConfig* StageOne = ConfigObject->GetStage(1);
+    const FBeachStageConfig* StageTwo = ConfigObject->GetStage(2);
+    const FBeachStageConfig* StageThree = ConfigObject->GetStage(3);
+    TestTrue(TEXT("Stages are addressable by number"), StageOne && StageTwo && StageThree);
+    TestEqual(TEXT("Stage one has two ground waves"), StageOne->GroundWaves.Num(), 2);
+    TestEqual(TEXT("Stage one ground wave one count"), StageOne->GroundWaves[0].GetEnemyCount(), 6);
+    TestEqual(TEXT("Stage one ground wave two count"), StageOne->GroundWaves[1].GetEnemyCount(), 7);
+    TestEqual(TEXT("Stage one air wave count"), StageOne->AirWaves.Num(), 1);
+    TestEqual(TEXT("Stage two air waves"), StageTwo->AirWaves.Num(), 2);
+    TestEqual(TEXT("Stage two second air wave recipe count"), StageTwo->AirWaves[1].GetEnemyCount(), 8);
+    TestEqual(TEXT("Stage three ground waves"), StageThree->GroundWaves.Num(), 3);
+    TestEqual(TEXT("Stage three last ground wave count"), StageThree->GroundWaves[2].GetEnemyCount(), 12);
+    int32 TotalEnemies = 0;
+    for (const FBeachStageConfig& Stage : ConfigObject->Stages)
+    {
+        for (const FBeachWaveConfig& Wave : Stage.GroundWaves) TotalEnemies += Wave.GetEnemyCount();
+        for (const FBeachWaveConfig& Wave : Stage.AirWaves) TotalEnemies += Wave.GetEnemyCount();
+    }
+    TestEqual(TEXT("Explicit campaign recipe contains all 83 enemies"), TotalEnemies, 83);
+
+    const FBeachEnemyConfig* Dragonfly = nullptr;
+    const FBeachEnemyConfig* Spider = nullptr;
+    for (const FBeachEnemyConfig* Enemy : EnemyConfigs)
+    {
+        if (Enemy->GetConfigId() == FName(TEXT("Enemy.Dragonfly"))) Dragonfly = Enemy;
+        if (Enemy->GetConfigId() == FName(TEXT("Enemy.Spider"))) Spider = Enemy;
+    }
+    TestTrue(TEXT("Dragonfly config exists"), Dragonfly != nullptr);
+    TestTrue(TEXT("Air wave scales health from config"), FMath::IsNearlyEqual(Dragonfly->MaxHealth * StageTwo->AirWaves[0].HealthMultiplier, 115.f));
+    TestTrue(TEXT("Air wave scales speed from config"), FMath::IsNearlyEqual(Dragonfly->MoveSpeed * StageTwo->AirWaves[0].SpeedMultiplier, 340.f));
+    TestTrue(TEXT("Air wave scales damage from config"), FMath::IsNearlyEqual(Dragonfly->ContactDamage * StageTwo->AirWaves[0].DamageMultiplier, 17.f));
+    TestTrue(TEXT("Spider web tuning lives on enemy config"), Spider && FMath::IsNearlyEqual(Spider->WebInterval, 3.5f) && FMath::IsNearlyEqual(Spider->WebRange, 2100.f));
+    TestTrue(TEXT("Ground wave interval comes from wave config"), FMath::IsNearlyEqual(StageOne->GroundWaves[0].SpawnInterval, 1.52f));
+    TestTrue(TEXT("Air wave interval comes from wave config"), FMath::IsNearlyEqual(StageOne->AirWaves[0].SpawnInterval, 2.15f));
+    TestEqual(TEXT("Spawn lane table is config-owned"), ConfigObject->SpawnRules.LaneOffsets.Num(), 5);
+    TestTrue(TEXT("Recovery tuning is config-owned"), FMath::IsNearlyEqual(ConfigObject->SpawnRules.RecoverMinDistance, 650.f));
+
     TBeachCampaignDataHandler Handler;
     const TArray<const FBeachCampaignConfig*> Configs{ConfigObject.Get()};
     TestTrue(TEXT("Campaign handler initializes"), Handler.Initialize(Configs));
@@ -543,6 +588,8 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     Data->StartNextWave(6);
     TestEqual(TEXT("Wave counter advances"), Data->GetWave(), 1);
     TestEqual(TEXT("Wave remaining count is set"), Data->GetRemaining(), 6);
+    TestTrue(TEXT("Current stage resolves to its config"), Data->GetStageConfig() == StageOne);
+    TestTrue(TEXT("Current wave resolves to its configured recipe"), Data->GetWaveConfig() == &StageOne->GroundWaves[0]);
     Data->RegisterSpawnedEnemy();
     TestEqual(TEXT("Spawn increments active count"), Data->GetActiveEnemies(), 1);
     TestEqual(TEXT("Spawn decrements remaining count"), Data->GetRemaining(), 5);
@@ -638,6 +685,13 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Wine-equivalent clear removes web"), Data->IsWebActive(26.f));
     TestTrue(TEXT("Clearing web keeps frenzy active"), Data->IsFrenzyActive(26.f));
     TestTrue(TEXT("Wine heal value comes from config"), FMath::IsNearlyEqual(Data->GetWineHeal(), 35.f));
+    TestTrue(TEXT("Firestorm damage comes from supply config"), FMath::IsNearlyEqual(ConfigObject->FirestormDamage, 190.f));
+    TestTrue(TEXT("Firestorm radius comes from supply config"), FMath::IsNearlyEqual(ConfigObject->FirestormTargetRadius, 780.f));
+    TestTrue(TEXT("Firestorm aim bounds come from supply config"),
+        FMath::IsNearlyEqual(ConfigObject->FirestormAimMinDistance, 300.f)
+        && FMath::IsNearlyEqual(ConfigObject->FirestormAimMaxDistance, 2400.f));
+    TestTrue(TEXT("Bird strike damage comes from supply config"), FMath::IsNearlyEqual(ConfigObject->BirdStrikeDamage, 190.f));
+    TestTrue(TEXT("Bird strike radius comes from supply config"), FMath::IsNearlyEqual(ConfigObject->BirdStrikeSearchRadius, 4500.f));
     TestTrue(TEXT("Supply cache export is empty"), Data->ToCacheData().isEmpty());
 
     Handler.DestroyData(Data);

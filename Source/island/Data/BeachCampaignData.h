@@ -28,6 +28,22 @@ public:
     bool IsFinished() const { return bFinished; }
     bool IsVictory() const { return bVictory; }
 
+    const FBeachStageConfig* GetStageConfig() const
+    {
+        return config ? config->GetStage(stage) : nullptr;
+    }
+
+    const FBeachWaveConfig* GetWaveConfig() const
+    {
+        const FBeachStageConfig* StageConfig = GetStageConfig();
+        if (!StageConfig)
+        {
+            return nullptr;
+        }
+        const TArray<FBeachWaveConfig>& Waves = bAirCombat ? StageConfig->AirWaves : StageConfig->GroundWaves;
+        return Waves.IsValidIndex(wave - 1) ? &Waves[wave - 1] : nullptr;
+    }
+
     void StartCombat(float Now)
     {
         bCombatActive = true;
@@ -40,7 +56,8 @@ public:
         wave = 0;
         activeEnemies = 0;
         remaining = 0;
-        totalWaves = stage == 1 ? config->FirstAirWaves : config->LaterAirWaves;
+        const FBeachStageConfig* StageConfig = config->GetStage(stage);
+        totalWaves = StageConfig ? StageConfig->AirWaves.Num() : 0;
         StartCombat(Now);
     }
 
@@ -55,12 +72,17 @@ public:
      */
     void AdvanceAfterAirPhase()
     {
+        if (!bAirCombat || stage >= config->Stages.Num())
+        {
+            return;
+        }
         bAirCombat = false;
         ++stage;
         wave = 0;
         activeEnemies = 0;
         remaining = 0;
-        totalWaves = stage >= 3 ? config->FinalGroundWaves : config->InitialGroundWaves;
+        const FBeachStageConfig* StageConfig = config->GetStage(stage);
+        totalWaves = StageConfig ? StageConfig->GroundWaves.Num() : 0;
         health = FMath::Min(config->MaxBaseHealth, health + config->AirPhaseRepair);
         bCombatActive = false;
         nextWaveTime = 0.f;
@@ -146,7 +168,8 @@ protected:
         nextWaveTime = 0.f;
         kills = 0;
         wave = 0;
-        totalWaves = config->InitialGroundWaves;
+        const FBeachStageConfig* StageConfig = config->GetStage(1);
+        totalWaves = StageConfig ? StageConfig->GroundWaves.Num() : 0;
         activeEnemies = 0;
         remaining = 0;
         stage = 1;

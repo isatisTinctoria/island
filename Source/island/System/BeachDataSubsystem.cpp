@@ -49,7 +49,19 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
     Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(ProjectileConfigObject)));
     Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(TurretConfigObject)));
-    TUniquePtr<FBeachCampaignConfig> CampaignConfigObject = FBeachCampaignConfig::CreateDefaultConfig();
+    TUniquePtr<FBeachCampaignConfig> CampaignConfigObject = FBeachCampaignConfig::CreateDefaultConfig(EnemyConfigPointers);
+    if (!CampaignConfigObject.IsValid())
+    {
+        UE_LOG(LogBeachDataSubsystem, Error, TEXT("Failed to build campaign config."));
+        TurretHandler.Reset();
+        ProjectileHandler.Reset();
+        EnemyHandler.Reset();
+        CampaignHandler.Reset();
+        SupplyHandler.Reset();
+        EventHub.Reset();
+        Configs.Reset();
+        return;
+    }
     const TArray<const FBeachCampaignConfig*> CampaignConfigPointers{CampaignConfigObject.Get()};
     Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(CampaignConfigObject)));
     TUniquePtr<FBeachSupplyConfig> SupplyConfigObject = FBeachSupplyConfig::CreateDefaultConfig();

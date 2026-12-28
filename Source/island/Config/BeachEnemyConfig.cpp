@@ -8,7 +8,14 @@ FBeachEnemyConfig::FBeachEnemyConfig(
     float InMaxHealth,
     float InMoveSpeed,
     float InContactDamage,
-    int32 InGoldReward)
+    int32 InGoldReward,
+    float InDefenceContactDistance,
+    float InWebInitialDelay,
+    float InWebInterval,
+    float InWebRange,
+    float InWebProjectileSpeed,
+    float InWebProjectileLifetime,
+    float InWebImpactMargin)
     : FBeachConfig(InConfigId)
     , DisplayName(MoveTemp(InDisplayName))
     , Description(MoveTemp(InDescription))
@@ -17,6 +24,13 @@ FBeachEnemyConfig::FBeachEnemyConfig(
     , MoveSpeed(InMoveSpeed)
     , ContactDamage(InContactDamage)
     , GoldReward(InGoldReward)
+    , DefenceContactDistance(InDefenceContactDistance)
+    , WebInitialDelay(InWebInitialDelay)
+    , WebInterval(InWebInterval)
+    , WebRange(InWebRange)
+    , WebProjectileSpeed(InWebProjectileSpeed)
+    , WebProjectileLifetime(InWebProjectileLifetime)
+    , WebImpactMargin(InWebImpactMargin)
 {
 }
 
@@ -33,7 +47,14 @@ TArray<TUniquePtr<FBeachEnemyConfig>> FBeachEnemyConfig::CreateDefaultConfigs()
         68.f,
         215.f,
         10.f,
-        8));
+        8,
+        285.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f));
 
     Result.Add(MakeUnique<FBeachEnemyConfig>(
         FName(TEXT("Enemy.Runner")),
@@ -43,7 +64,14 @@ TArray<TUniquePtr<FBeachEnemyConfig>> FBeachEnemyConfig::CreateDefaultConfigs()
         75.f,
         420.f,
         12.f,
-        12));
+        12,
+        285.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f));
 
     Result.Add(MakeUnique<FBeachEnemyConfig>(
         FName(TEXT("Enemy.Ant")),
@@ -53,7 +81,14 @@ TArray<TUniquePtr<FBeachEnemyConfig>> FBeachEnemyConfig::CreateDefaultConfigs()
         125.f,
         300.f,
         16.f,
-        18));
+        18,
+        285.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f));
 
     Result.Add(MakeUnique<FBeachEnemyConfig>(
         FName(TEXT("Enemy.Spider")),
@@ -63,7 +98,14 @@ TArray<TUniquePtr<FBeachEnemyConfig>> FBeachEnemyConfig::CreateDefaultConfigs()
         145.f,
         250.f,
         17.f,
-        25));
+        25,
+        285.f,
+        2.7f,
+        3.5f,
+        2100.f,
+        680.f,
+        5.f,
+        110.f));
 
     Result.Add(MakeUnique<FBeachEnemyConfig>(
         FName(TEXT("Enemy.Dragonfly")),
@@ -73,7 +115,14 @@ TArray<TUniquePtr<FBeachEnemyConfig>> FBeachEnemyConfig::CreateDefaultConfigs()
         100.f,
         300.f,
         15.f,
-        22));
+        22,
+        285.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f,
+        0.f));
 
     return Result;
 }
