@@ -11,6 +11,7 @@
 #include "Data/BeachProjectileDataHandler.h"
 #include "Data/BeachSupplyData.h"
 #include "Data/BeachSupplyDataHandler.h"
+#include "Data/BeachTimerDataHandler.h"
 #include "Data/BeachTurretData.h"
 #include "Data/BeachTurretDataHandler.h"
 #include "Storage/BeachStorageManager.h"
@@ -105,6 +106,8 @@ public:
     void RejectEnemySpawnRequest(const FGuid& RequestId, float RetryDelay);
     /** Presentation performs spatial targeting/effects, then reports the selected enemy GUIDs here. */
     int32 ApplyAreaSkillTargets(EBeachSupply Supply, const TArray<FGuid>& TargetGuids);
+    TBeachDataHandle<const TBeachTimerData> CreateTimer(const FBeachDateTime& TotalDuration, bool bContinueDuringPause = false);
+    void TickTimers(float DeltaSeconds, bool bGamePaused);
     /** Presentation confirms the spider found a target and spawned its webshot, or declines this attempt. */
     bool ConfirmEnemyWebCast(const FGuid& EnemyGuid);
     bool DeferEnemyWebCast(const FGuid& EnemyGuid);
@@ -141,6 +144,7 @@ private:
     TUniquePtr<TBeachProjectileDataHandler> ProjectileHandler;
     TUniquePtr<TBeachCampaignDataHandler> CampaignHandler;
     TUniquePtr<TBeachSupplyDataHandler> SupplyHandler;
+    TUniquePtr<TBeachTimerDataHandler> TimerHandler;
     TBeachDataHandle<TBeachCampaignData> CampaignData;
     TBeachDataHandle<TBeachSupplyData> SupplyData;
     TBeachDataHandle<TBeachTurretData> TurretData;

@@ -7,7 +7,9 @@
 #include "Config/BeachEnemyConfig.h"
 #include "Config/BeachProjectileConfig.h"
 #include "Config/BeachSupplyConfig.h"
+#include "Config/BeachTimerConfig.h"
 #include "Config/BeachTurretConfig.h"
+#include "Time/BeachSessionClock.h"
 #include "BeachDataSubsystem.generated.h"
 
 /**
@@ -36,6 +38,8 @@ public:
     const FBeachTurretConfig* GetTurretConfig() const { return TurretConfig; }
     const FBeachCampaignConfig* GetCampaignConfig() const { return CampaignConfig; }
     const FBeachSupplyConfig* GetSupplyConfig() const { return SupplyConfig; }
+    const FBeachTimerConfig* GetTimerConfig() const { return TimerConfig; }
+    const IBeachTimeProvider* GetTimeProvider() const { return SessionClock.Get(); }
 
     const FBeachConfig* FindConfig(FName ConfigId) const;
 
@@ -53,5 +57,7 @@ private:
     const FBeachTurretConfig* TurretConfig = nullptr;
     const FBeachCampaignConfig* CampaignConfig = nullptr;
     const FBeachSupplyConfig* SupplyConfig = nullptr;
+    const FBeachTimerConfig* TimerConfig = nullptr;
+    TUniquePtr<FBeachSessionClock> SessionClock;
     bool bReady = false;
 };

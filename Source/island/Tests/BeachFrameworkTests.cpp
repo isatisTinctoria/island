@@ -8,6 +8,7 @@
 #include "Config/BeachProjectileConfig.h"
 #include "Config/BeachSupplyConfig.h"
 #include "Config/BeachTurretConfig.h"
+#include "Config/BeachTimerConfig.h"
 #include "Data/BeachCacheData.h"
 #include "Data/BeachCampaignDataHandler.h"
 #include "Data/BeachDataHandler.h"
@@ -15,11 +16,14 @@
 #include "Data/BeachProjectileDataHandler.h"
 #include "Data/BeachSupplyDataHandler.h"
 #include "Data/BeachTurretDataHandler.h"
+#include "Data/BeachTimerDataHandler.h"
 #include "Misc/AutomationTest.h"
 #include "Presentation/BeachSpawnPresentationConfig.h"
 #include "Presentation/BeachSupplyPresentationConfig.h"
 #include "Presentation/BeachEnemyPresentationConfig.h"
 #include "Storage/BeachStorageManager.h"
+#include "Time/BeachDateTime.h"
+#include "Time/BeachSessionClock.h"
 
 #include <type_traits>
 
@@ -138,6 +142,13 @@ namespace
         Record.CacheData.setInt("value", Value);
         return Record;
     }
+
+    class FBeachFakeTimeProvider final : public IBeachTimeProvider
+    {
+    public:
+        FBeachDateTime Current;
+        virtual FBeachDateTime Now() const override { return Current; }
+    };
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -757,6 +768,132 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
 
     Handler.DestroyData(Data);
     TestEqual(TEXT("Supply destroyed event published once"), SupplyDestroyedEvents, 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachDateTimeTest,
+    "Beach.Framework.DateTime",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachDateTimeTest::RunTest(const FString& Parameters)
+{
+    const FBeachDateTime Leap = FBeachDateTime::FromCalendar(2024, 2, 29, 23, 59, 59, 999);
+    TestEqual(TEXT("Year is the highest calendar component"), Leap.GetYear(), 2024);
+    TestEqual(TEXT("Month is preserved"), Leap.GetMonth(), 2);
+    TestEqual(TEXT("Day is preserved"), Leap.GetDay(), 29);
+    TestEqual(TEXT("Hour is preserved"), Leap.GetHour(), 23);
+    TestEqual(TEXT("Minute is preserved"), Leap.GetMinute(), 59);
+    TestEqual(TEXT("Second is preserved"), Leap.GetSecond(), 59);
+    TestEqual(TEXT("Millisecond is preserved"), Leap.GetMillisecond(), 999);
+
+    const FBeachDateTime Next = Leap + FBeachDateTime::FromMilliseconds(1);
+    TestEqual(TEXT("Millisecond addition rolls to next year"), Next.GetYear(), 2024);
+    TestEqual(TEXT("Millisecond addition rolls to next month"), Next.GetMonth(), 3);
+    TestEqual(TEXT("Millisecond addition rolls to next day"), Next.GetDay(), 1);
+    TestEqual(TEXT("Millisecond addition rolls to midnight hour"), Next.GetHour(), 0);
+    TestEqual(TEXT("Millisecond addition clears minute"), Next.GetMinute(), 0);
+    TestEqual(TEXT("Millisecond addition clears second"), Next.GetSecond(), 0);
+    TestEqual(TEXT("Millisecond addition clears millisecond"), Next.GetMillisecond(), 0);
+
+    const FBeachDateTime FourSeconds = FBeachDateTime::FromSeconds(4.25);
+    TestEqual(TEXT("toMillisecond is exact"), FourSeconds.toMillisecond(), static_cast<int64>(4250));
+    TestEqual(TEXT("toSecond returns whole seconds"), FourSeconds.toSecond(), static_cast<int64>(4));
+    TestTrue(TEXT("toInt is milliseconds"), FourSeconds.toInt() == 4250);
+    TestTrue(TEXT("toDouble returns seconds"), FMath::IsNearlyEqual(FourSeconds.toDouble(), 4.25));
+    TestEqual(TEXT("Duration text under a minute"), FourSeconds.toString(), FString(TEXT("4.25秒")));
+    TestEqual(TEXT("Duration text trims trailing fractional zeroes"), FBeachDateTime::FromMilliseconds(4200).toString(), FString(TEXT("4.2秒")));
+    TestEqual(TEXT("Sub-second duration text uses milliseconds"), FBeachDateTime::FromMilliseconds(850).toString(), FString(TEXT("850毫秒")));
+    TestEqual(TEXT("Minute duration text"), FBeachDateTime::FromMilliseconds(83000).toString(), FString(TEXT("1分23秒")));
+    TestEqual(TEXT("Hour duration text keeps zero padding"), FBeachDateTime::FromMilliseconds(3723456).toString(), FString(TEXT("1时02分03.456秒")));
+    TestEqual(TEXT("Negative duration text"), FBeachDateTime::FromMilliseconds(-850).toString(), FString(TEXT("-850毫秒")));
+    TestEqual(TEXT("Calendar text includes year and milliseconds"), Leap.toDateTimeString(), FString(TEXT("2024年02月29日 23时59分59秒.999")));
+
+    const FBeachDateTime A = FBeachDateTime::FromMilliseconds(1000);
+    const FBeachDateTime B = FBeachDateTime::FromMilliseconds(500);
+    TestTrue(TEXT("Addition operator"), (A + B) == FBeachDateTime::FromMilliseconds(1500));
+    TestTrue(TEXT("Subtraction operator"), (A - B) == B);
+    TestTrue(TEXT("Unary minus operator"), (-B).toMillisecond() == -500);
+    TestTrue(TEXT("Multiply operator"), (B * 2) == A);
+    TestTrue(TEXT("Reverse multiply operator"), (2 * B) == A);
+    TestTrue(TEXT("Divide operator"), (A / 2) == B);
+    TestTrue(TEXT("Ratio divide operator"), FMath::IsNearlyEqual(B / A, 0.5));
+    TestTrue(TEXT("Comparison operators"), B < A && B <= A && A > B && A >= B && A != B);
+    TestTrue(TEXT("Equality operator"), A == FBeachDateTime::FromMilliseconds(1000));
+    FBeachDateTime Accumulator = B;
+    Accumulator += B;
+    TestTrue(TEXT("Compound addition operator"), Accumulator == A);
+    Accumulator -= B;
+    TestTrue(TEXT("Compound subtraction operator"), Accumulator == B);
+    TestTrue(TEXT("Unix epoch conversion"), FBeachDateTime::FromUnixMilliseconds(0).GetYear() == 1970);
+
+    const FBeachDateTime Anchor = FBeachDateTime::FromCalendar(2026, 1, 1, 0, 0, 0, 0);
+    const FBeachSessionClock Clock(Anchor, 100.0);
+    const FBeachDateTime Later = Clock.NowAtMonotonicSeconds(102.5);
+    TestTrue(TEXT("Anchored session clock advances by monotonic elapsed time"), Later == Anchor + FBeachDateTime::FromMilliseconds(2500));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachTimerDataTest,
+    "Beach.Framework.TimerData",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachTimerDataTest::RunTest(const FString& Parameters)
+{
+    FBeachTimerConfig Config(BeachConfigIds::TimerRuntime);
+    FBeachFakeTimeProvider Clock;
+    Clock.Current = FBeachDateTime::FromCalendar(2026, 12, 29, 20, 0, 0, 0);
+    TBeachTimerDataHandler Handler;
+    TestTrue(TEXT("Timer handler initializes"), Handler.Initialize({&Config}));
+    Handler.SetTimeProvider(&Clock);
+
+    TBeachDataHandle<TBeachTimerData> Timer = Handler.CreateTimer(FBeachDateTime::FromMilliseconds(4000), false);
+    TestTrue(TEXT("Timer data is created"), Timer.IsValid());
+    TestEqual(TEXT("Generator does not own the timer"), Handler.NumActiveData(), 1);
+    TestTrue(TEXT("Timer begins at creation timestamp"), Timer->GetBeginTime() == Clock.Current);
+    TestTrue(TEXT("Timer current begins at creation timestamp"), Timer->GetCurrentTime() == Clock.Current);
+    TestTrue(TEXT("End is derived from total duration"), Timer->GetEndTime() == Clock.Current + FBeachDateTime::FromMilliseconds(4000));
+    TestTrue(TEXT("Total duration is available"), Timer->GetTotalTime() == FBeachDateTime::FromMilliseconds(4000));
+    TestTrue(TEXT("Remaining time equals duration initially"), Timer->GetRemainingTime() == FBeachDateTime::FromMilliseconds(4000));
+    TestTrue(TEXT("Elapsed time starts at zero"), Timer->GetElapsedTime().IsZero());
+
+    int32 DestroyedEvents = 0;
+    Timer->OnDestroyedEvent.AddLambda([&DestroyedEvents] { ++DestroyedEvents; });
+    TestEqual(TEXT("One second tick advances timer"), Handler.Tick(1.f, false), 0);
+    TestTrue(TEXT("Remaining time decreases by delta"), Timer->GetRemainingTime() == FBeachDateTime::FromMilliseconds(3000));
+    TestTrue(TEXT("Elapsed time increases by delta"), Timer->GetElapsedTime() == FBeachDateTime::FromMilliseconds(1000));
+    TestFalse(TEXT("Timer is not expired early"), Timer->IsExpired());
+    TestTrue(TEXT("Extend increases end time"), Timer->Extend(FBeachDateTime::FromMilliseconds(2000)));
+    TestTrue(TEXT("Extend increases total duration"), Timer->GetTotalTime() == FBeachDateTime::FromMilliseconds(6000));
+    TestTrue(TEXT("Extend increases remaining time"), Timer->GetRemainingTime() == FBeachDateTime::FromMilliseconds(5000));
+    TestEqual(TEXT("Get calls never destroy timer"), Handler.NumActiveData(), 1);
+
+    TestEqual(TEXT("Half-second paused tick does not expire"), Handler.Tick(0.5f, true), 0);
+    TestTrue(TEXT("Paused timer current time advances"), Timer->GetCurrentTime() == Clock.Current + FBeachDateTime::FromMilliseconds(1500));
+    TestTrue(TEXT("Paused timer begin time shifts"), Timer->GetBeginTime() == Clock.Current + FBeachDateTime::FromMilliseconds(500));
+    TestTrue(TEXT("Paused timer end time shifts"), Timer->GetEndTime() == Clock.Current + FBeachDateTime::FromMilliseconds(6500));
+    TestTrue(TEXT("Paused timer remaining time is unchanged"), Timer->GetRemainingTime() == FBeachDateTime::FromMilliseconds(5000));
+    TestTrue(TEXT("Paused timer elapsed running time is unchanged"), Timer->GetElapsedTime() == FBeachDateTime::FromMilliseconds(1000));
+    TestTrue(TEXT("Paused duration accumulates"), Timer->GetPausedTime() == FBeachDateTime::FromMilliseconds(500));
+    TestTrue(TEXT("Original begin rolls back paused time"), Timer->GetOriginalBeginTime() == Clock.Current);
+    TestTrue(TEXT("Original end rolls back paused time"), Timer->GetOriginalEndTime() == Clock.Current + FBeachDateTime::FromMilliseconds(6000));
+    TestTrue(TEXT("Wall elapsed includes paused time"), Timer->GetWallElapsedTime() == FBeachDateTime::FromMilliseconds(1500));
+
+    Clock.Current += FBeachDateTime::FromMilliseconds(1500);
+    TBeachDataHandle<TBeachTimerData> Continuing = Handler.CreateTimer(FBeachDateTime::FromMilliseconds(1000), true);
+    TestEqual(TEXT("Second timer is independently owned"), Handler.NumActiveData(), 2);
+    TestEqual(TEXT("Paused tick expires only continuing timer"), Handler.Tick(2.f, true), 1);
+    TestFalse(TEXT("Continuing timer handle expires after handler destruction"), Continuing.IsValid());
+    TestTrue(TEXT("Blocked timer survives pause"), Timer.IsValid());
+    TestTrue(TEXT("Blocked timer remains unexpired"), Timer->GetRemainingTime() == FBeachDateTime::FromMilliseconds(5000));
+    TestEqual(TEXT("Expired timer broadcasts exactly once"), DestroyedEvents, 0);
+
+    TestEqual(TEXT("Unpaused tick expires elapsed timer"), Handler.Tick(5.f, false), 1);
+    TestFalse(TEXT("Expired timer handle expires after sweep"), Timer.IsValid());
+    TestEqual(TEXT("Destroyed event is broadcast during handler sweeps"), DestroyedEvents, 1);
+    TestEqual(TEXT("All timers are released"), Handler.NumActiveData(), 0);
+    TestTrue(TEXT("Timer handler can deinitialize after sweep"), Handler.Deinitialize());
     return true;
 }
 

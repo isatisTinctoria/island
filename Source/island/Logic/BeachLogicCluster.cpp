@@ -25,7 +25,9 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
         || InDataSubsystem->GetEnemyConfigs().IsEmpty()
         || InDataSubsystem->GetProjectileConfig() == nullptr
         || InDataSubsystem->GetTurretConfig() == nullptr
-        || InDataSubsystem->GetSupplyConfig() == nullptr)
+        || InDataSubsystem->GetSupplyConfig() == nullptr
+        || InDataSubsystem->GetTimerConfig() == nullptr
+        || InDataSubsystem->GetTimeProvider() == nullptr)
     {
         UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_NOT_READY game mode or configs unavailable"));
         return;
@@ -37,11 +39,13 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
     ProjectileHandler = MakeUnique<TBeachProjectileDataHandler>();
     CampaignHandler = MakeUnique<TBeachCampaignDataHandler>();
     SupplyHandler = MakeUnique<TBeachSupplyDataHandler>();
+    TimerHandler = MakeUnique<TBeachTimerDataHandler>();
     if (!EnemyHandler->Initialize(InDataSubsystem->GetEnemyConfigs())
         || !TurretHandler->Initialize({InDataSubsystem->GetTurretConfig()})
         || !ProjectileHandler->Initialize({InDataSubsystem->GetProjectileConfig()})
         || !CampaignHandler->Initialize({InDataSubsystem->GetCampaignConfig()})
-        || !SupplyHandler->Initialize({InDataSubsystem->GetSupplyConfig()}))
+        || !SupplyHandler->Initialize({InDataSubsystem->GetSupplyConfig()})
+        || !TimerHandler->Initialize({InDataSubsystem->GetTimerConfig()}))
     {
         UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_HANDLER_INIT_FAILED"));
         EnemyHandler.Reset();
@@ -49,6 +53,7 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
         ProjectileHandler.Reset();
         CampaignHandler.Reset();
         SupplyHandler.Reset();
+        TimerHandler.Reset();
         DataSubsystem.Reset();
         OwnerGameMode.Reset();
         return;
@@ -67,11 +72,13 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
             StorageManager.Reset();
         }
         SupplyHandler->Deinitialize();
+        TimerHandler->Deinitialize();
         CampaignHandler->Deinitialize();
         EnemyHandler->Deinitialize();
         TurretHandler->Deinitialize();
         ProjectileHandler->Deinitialize();
         SupplyHandler.Reset();
+        TimerHandler.Reset();
         CampaignHandler.Reset();
         ProjectileHandler.Reset();
         TurretHandler.Reset();
@@ -82,6 +89,7 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
         return;
     }
 
+    TimerHandler->SetTimeProvider(InDataSubsystem->GetTimeProvider());
     bInitialized = true;
     UE_LOG(LogBeachLogicCluster, Display, TEXT("BEACH_LOGIC_READY"));
 }
@@ -113,16 +121,19 @@ void UBeachLogicCluster::Shutdown()
     if (TurretHandler.IsValid()) TurretHandler->DestroyAllData();
     if (CampaignHandler.IsValid()) CampaignHandler->DestroyAllData();
     if (SupplyHandler.IsValid()) SupplyHandler->DestroyAllData();
+    if (TimerHandler.IsValid()) TimerHandler->DestroyAllData();
     if (EnemyHandler.IsValid()) check(EnemyHandler->Deinitialize());
     if (ProjectileHandler.IsValid()) check(ProjectileHandler->Deinitialize());
     if (TurretHandler.IsValid()) check(TurretHandler->Deinitialize());
     if (CampaignHandler.IsValid()) check(CampaignHandler->Deinitialize());
     if (SupplyHandler.IsValid()) check(SupplyHandler->Deinitialize());
+    if (TimerHandler.IsValid()) check(TimerHandler->Deinitialize());
     EnemyHandler.Reset();
     ProjectileHandler.Reset();
     TurretHandler.Reset();
     CampaignHandler.Reset();
     SupplyHandler.Reset();
+    TimerHandler.Reset();
     CampaignData.Reset();
     SupplyData.Reset();
     TurretData.Reset();
@@ -145,6 +156,23 @@ const TBeachCampaignData* UBeachLogicCluster::GetCampaignData() const
 const TBeachSupplyData* UBeachLogicCluster::GetSupplyData() const
 {
     return SupplyData.Pin().Get();
+}
+
+TBeachDataHandle<const TBeachTimerData> UBeachLogicCluster::CreateTimer(const FBeachDateTime& TotalDuration, bool bContinueDuringPause)
+{
+    if (!bInitialized || !TimerHandler.IsValid())
+    {
+        return {};
+    }
+    return TimerHandler->CreateTimer(TotalDuration, bContinueDuringPause);
+}
+
+void UBeachLogicCluster::TickTimers(float DeltaSeconds, bool bGamePaused)
+{
+    if (bInitialized && TimerHandler.IsValid())
+    {
+        TimerHandler->Tick(DeltaSeconds, bGamePaused);
+    }
 }
 
 void UBeachLogicCluster::BeginCombatPhase(float Now)

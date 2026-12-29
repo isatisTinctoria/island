@@ -855,6 +855,7 @@ void ABeachBirdEffect::Tick(float DeltaSeconds)
 ABeachGameMode::ABeachGameMode()
 {
     PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bTickEvenWhenPaused = true;
     DefaultPawnClass = ABeachTurret::StaticClass();
     HUDClass = ABeachHUD::StaticClass();
     EnemyClass = ABeachEnemy::StaticClass();
@@ -1092,6 +1093,8 @@ void ABeachGameMode::RestartDefence()
 void ABeachGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (LogicCluster) LogicCluster->TickTimers(DeltaSeconds,IsPausedByMenu());
+    if (IsPausedByMenu()) return;
 #if !UE_BUILD_SHIPPING
     if (bMountPreview) { TickMountPreview(); return; }
 #endif

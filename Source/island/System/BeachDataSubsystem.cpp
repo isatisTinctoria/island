@@ -13,6 +13,8 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     TurretConfig = nullptr;
     CampaignConfig = nullptr;
     SupplyConfig = nullptr;
+    TimerConfig = nullptr;
+    SessionClock.Reset();
 
 
     TArray<TUniquePtr<FBeachEnemyConfig>> EnemyConfigObjects = FBeachEnemyConfig::CreateDefaultConfigs();
@@ -49,13 +51,20 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     SupplyConfig = SupplyConfigObject.Get();
     Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(SupplyConfigObject)));
 
+    TUniquePtr<FBeachTimerConfig> TimerConfigObject = FBeachTimerConfig::CreateDefaultConfig();
+    TimerConfig = TimerConfigObject.Get();
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(TimerConfigObject)));
+
+    SessionClock = MakeUnique<FBeachSessionClock>();
+
     bReady = true;
     UE_LOG(
         LogBeachDataSubsystem,
         Display,
-        TEXT("BEACH_DATA_READY configs=%d enemyConfigs=%d turretConfigs=%d projectileConfigs=%d campaignConfigs=%d supplyConfigs=%d"),
+        TEXT("BEACH_DATA_READY configs=%d enemyConfigs=%d turretConfigs=%d projectileConfigs=%d campaignConfigs=%d supplyConfigs=%d timerConfigs=%d"),
         Configs.Num(),
         EnemyConfigs.Num(),
+        1,
         1,
         1,
         1,
@@ -72,6 +81,8 @@ void UBeachDataSubsystem::Deinitialize()
     TurretConfig = nullptr;
     CampaignConfig = nullptr;
     SupplyConfig = nullptr;
+    TimerConfig = nullptr;
+    SessionClock.Reset();
 
     Super::Deinitialize();
 }
