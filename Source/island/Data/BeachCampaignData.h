@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Config/BeachCampaignConfig.h"
 #include "Data/BeachData.h"
+#include "Data/BeachTimerData.h"
 
 DECLARE_MULTICAST_DELEGATE(FBeachCampaignChangedEvent);
 
@@ -18,7 +19,13 @@ class TBeachCampaignData final : public TBeachData<FBeachCampaignConfig>
 public:
     float GetHealth() const { return health; }
     float GetMaxHealth() const { return config ? config->MaxBaseHealth : 100.f; }
-    float GetNextWaveTime() const { return nextWaveTime; }
+    bool HasWaveTimer() const { return nextWaveTimer.IsValid(); }
+    TBeachDataHandle<const TBeachTimerData> GetWaveTimer() const { return nextWaveTimer; }
+    void SetWaveTimer(const TBeachDataHandle<const TBeachTimerData>& InTimer)
+    {
+        nextWaveTimer = InTimer;
+        NotifyChanged();
+    }
     int32 GetKills() const { return kills; }
     int32 GetWave() const { return wave; }
     int32 GetTotalWaves() const { return totalWaves; }
@@ -46,14 +53,13 @@ public:
         return Waves.IsValidIndex(wave - 1) ? &Waves[wave - 1] : nullptr;
     }
 
-    void StartCombat(float Now)
+    void StartCombat()
     {
         bCombatActive = true;
-        nextWaveTime = Now + config->CombatStartDelay;
         NotifyChanged();
     }
 
-    void BeginAirPhase(float Now)
+    void BeginAirPhase()
     {
         bAirCombat = true;
         wave = 0;
@@ -61,7 +67,7 @@ public:
         remaining = 0;
         const FBeachStageConfig* StageConfig = config->GetStage(stage);
         totalWaves = StageConfig ? StageConfig->AirWaves.Num() : 0;
-        StartCombat(Now);
+        StartCombat();
     }
 
     void EndCombat()
@@ -89,7 +95,7 @@ public:
         totalWaves = StageConfig ? StageConfig->GroundWaves.Num() : 0;
         health = FMath::Min(config->MaxBaseHealth, health + config->AirPhaseRepair);
         bCombatActive = false;
-        nextWaveTime = 0.f;
+        nextWaveTimer.Reset();
         NotifyChanged();
     }
 
@@ -140,9 +146,8 @@ public:
         NotifyChanged();
     }
 
-    void ScheduleNextWave(float Now)
+    void ScheduleNextWave()
     {
-        nextWaveTime = Now + config->WaveIntermissionDelay;
         NotifyChanged();
     }
 
@@ -151,6 +156,7 @@ public:
         bFinished = true;
         bVictory = bWon;
         bCombatActive = false;
+        nextWaveTimer.Reset();
         NotifyChanged();
     }
 
@@ -168,6 +174,7 @@ public:
     void OnDestroy() override
     {
         bCombatActive = false;
+        nextWaveTimer.Reset();
         Base::OnDestroy();
     }
 
@@ -178,7 +185,7 @@ protected:
         check(config != nullptr);
 
         health = config->MaxBaseHealth;
-        nextWaveTime = 0.f;
+        nextWaveTimer.Reset();
         kills = 0;
         wave = 0;
         const FBeachStageConfig* StageConfig = config->GetStage(1);
@@ -208,7 +215,7 @@ private:
     }
 
     float health = 0.f;
-    float nextWaveTime = 0.f;
+    TBeachDataHandle<const TBeachTimerData> nextWaveTimer;
     int32 kills = 0;
     int32 wave = 0;
     int32 totalWaves = 0;

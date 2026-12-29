@@ -175,15 +175,20 @@ void UBeachLogicCluster::TickTimers(float DeltaSeconds, bool bGamePaused)
     }
 }
 
-void UBeachLogicCluster::BeginCombatPhase(float Now)
+void UBeachLogicCluster::BeginCombatPhase()
 {
     if (bInitialized && CampaignData.IsValid() && !CampaignData->IsCombatActive())
     {
-        CampaignData->StartCombat(Now);
+        CampaignData->StartCombat();
+        if (TimerHandler.IsValid())
+        {
+            CampaignData->SetWaveTimer(TimerHandler->CreateTimer(
+                FBeachDateTime::FromSeconds(CampaignData->config->CombatStartDelay), false));
+        }
     }
 }
 
-void UBeachLogicCluster::BeginAirCombatPhase(float Now)
+void UBeachLogicCluster::BeginAirCombatPhase()
 {
     if (!bInitialized || !CampaignData.IsValid())
     {
@@ -193,7 +198,12 @@ void UBeachLogicCluster::BeginAirCombatPhase(float Now)
     LiveEnemies.Reset();
     RequeuedKinds.Reset();
     PendingSpawnRequests.Reset();
-    CampaignData->BeginAirPhase(Now);
+    CampaignData->BeginAirPhase();
+    if (TimerHandler.IsValid())
+    {
+        CampaignData->SetWaveTimer(TimerHandler->CreateTimer(
+            FBeachDateTime::FromSeconds(CampaignData->config->CombatStartDelay), false));
+    }
 }
 
 void UBeachLogicCluster::EndCombatPhase()
@@ -676,7 +686,12 @@ void UBeachLogicCluster::ResolveWaveEnemy(const TBeachDataHandle<const TBeachEne
 
     if (CampaignData->GetActiveEnemies() == 0 && CampaignData->GetRemaining() == 0)
     {
-        CampaignData->ScheduleNextWave(CurrentTime);
+        CampaignData->ScheduleNextWave();
+        if (TimerHandler.IsValid())
+        {
+            CampaignData->SetWaveTimer(TimerHandler->CreateTimer(
+                FBeachDateTime::FromSeconds(CampaignData->config->WaveIntermissionDelay), false));
+        }
     }
 }
 
@@ -806,7 +821,7 @@ void UBeachLogicCluster::UpdateWaves(float Now)
     const TArray<FBeachWaveConfig>& WaveList = bAirCombat ? StageConfig->AirWaves : StageConfig->GroundWaves;
     if (CampaignData->GetActiveEnemies() == 0
         && CampaignData->GetRemaining() == 0
-        && Now >= CampaignData->GetNextWaveTime())
+        && !CampaignData->HasWaveTimer())
     {
         if (CampaignData->GetWave() >= WaveList.Num())
         {

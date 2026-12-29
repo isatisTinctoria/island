@@ -151,7 +151,7 @@ OnDestroy()
 - `TBeachProjectileData`：本次伤害（可被倍率缩放）和 `bResolved`。正常
   速度/空战速度/寿命由 `FBeachProjectileConfig` 读取。
 - `TBeachCampaignData`：本局基地生命、击杀数、当前波/总波数、活跃/剩余敌人数、
-  下一波时间、阶段、空战标记、进行/结束/胜利状态。整局状态不持久化。
+  下一波 Timer 弱句柄、阶段、空战标记、进行/结束/胜利状态。整局状态不持久化。
 - `TBeachSupplyData`：`WebTimer`、`FrenzyTimer`、`MessageTimer` 弱句柄、
   `SupplyMessage` 文本与倍率规则；不再保存 float 截止时间。
   以及射速/伤害倍率、Buff 到期判断和消息过期清理。整局状态不持久化。
@@ -296,7 +296,11 @@ MakeShared<TData>()
 - 重试 Timer。Supply 的蛛网、狂暴、提示消息也已迁移为 Timer 弱句柄：Logic 负责
   创建/延长/替换/销毁，SupplyData 只保存弱句柄与消息文本，倍率判断不再接收 Now；
   StatusWidget 通过 Timer 的 `GetRemainingTime().toString()` 显示中文剩余时间。
-  其余 Campaign/Logic 的旧 float 截止时间尚未迁移。
+- Campaign 的下一波倒计时也已迁移为 Timer 弱句柄：StartCombat/BeginAirPhase 由
+  Logic 创建 CombatStartDelay Timer，清扫完毕 ScheduleNextWave 后创建
+  WaveIntermissionDelay Timer；Timer 销毁后 Handler 弱句柄失效，UpdateWaves
+  才允许开始下一波。GameMode/状态 HUD 从 Timer 的剩余时间读取倒计时。
+  尚未迁移的只剩 Logic 自己的 `NextSpawnTime` 与 Config 的旧 float 时长字段。
 
 ## 已完成与待办
 

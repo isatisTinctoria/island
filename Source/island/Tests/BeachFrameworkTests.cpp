@@ -664,9 +664,17 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Campaign starts inactive"), Data->IsCombatActive());
     TestFalse(TEXT("Campaign starts in ground mode"), Data->IsAirCombat());
 
-    Data->StartCombat(10.f);
+    FBeachTimerConfig WaveTimerConfig(BeachConfigIds::TimerRuntime);
+    FBeachFakeTimeProvider WaveClock;
+    WaveClock.Current = FBeachDateTime::FromMilliseconds(10000);
+    TBeachTimerDataHandler WaveTimers;
+    TestTrue(TEXT("Wave timer handler initializes"), WaveTimers.Initialize({&WaveTimerConfig}));
+    WaveTimers.SetTimeProvider(&WaveClock);
+    Data->StartCombat();
     TestTrue(TEXT("StartCombat activates combat"), Data->IsCombatActive());
-    TestTrue(TEXT("Combat start delay comes from config"), FMath::IsNearlyEqual(Data->GetNextWaveTime(), 13.f));
+    Data->SetWaveTimer(WaveTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->CombatStartDelay), false));
+    TestTrue(TEXT("Combat start delay becomes a timer"),
+        Data->HasWaveTimer() && Data->GetWaveTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(3000));
     Data->StartNextWave(6);
     TestEqual(TEXT("Wave counter advances"), Data->GetWave(), 1);
     TestEqual(TEXT("Wave remaining count is set"), Data->GetRemaining(), 6);
@@ -685,8 +693,10 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Arrival does not count as a kill"), Data->GetKills(), 0);
     Data->RecordResolvedEnemy(true, 0.f);
     TestEqual(TEXT("Killed enemy increments kill count"), Data->GetKills(), 1);
-    Data->ScheduleNextWave(20.f);
-    TestTrue(TEXT("Wave intermission comes from config"), FMath::IsNearlyEqual(Data->GetNextWaveTime(), 23.5f));
+    Data->ScheduleNextWave();
+    Data->SetWaveTimer(WaveTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->WaveIntermissionDelay), false));
+    TestTrue(TEXT("Wave intermission becomes a timer"),
+        Data->HasWaveTimer() && Data->GetWaveTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(3500));
     Data->Heal(50.f);
     TestTrue(TEXT("Heal is clamped to max health"), FMath::IsNearlyEqual(Data->GetHealth(), 100.f));
     Data->SetEnemyCounts(1, 0);
@@ -695,11 +705,13 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
 
     Data->EndCombat();
     TestFalse(TEXT("EndCombat deactivates combat"), Data->IsCombatActive());
-    Data->BeginAirPhase(30.f);
+    Data->BeginAirPhase();
+    Data->SetWaveTimer(WaveTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->CombatStartDelay), false));
     TestTrue(TEXT("Air phase activates air combat"), Data->IsAirCombat() && Data->IsCombatActive());
     TestEqual(TEXT("First air phase has one wave"), Data->GetTotalWaves(), 1);
     TestEqual(TEXT("Air phase resets wave counter"), Data->GetWave(), 0);
-    TestTrue(TEXT("Air phase resets wave countdown"), FMath::IsNearlyEqual(Data->GetNextWaveTime(), 33.f));
+    TestTrue(TEXT("Air phase resets wave countdown"),
+        Data->HasWaveTimer() && Data->GetWaveTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(3000));
     TestEqual(TEXT("Kills survive phase transition"), Data->GetKills(), 1);
 
     Data->AdvanceAfterAirPhase();
@@ -708,7 +720,7 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Stage two has two ground waves"), Data->GetTotalWaves(), 2);
     TestFalse(TEXT("Landing waits for combat activation"), Data->IsCombatActive());
     TestTrue(TEXT("Air clear repairs hull from config"), FMath::IsNearlyEqual(Data->GetHealth(), 88.f));
-    Data->BeginAirPhase(40.f);
+    Data->BeginAirPhase();
     TestEqual(TEXT("Second air phase has two waves"), Data->GetTotalWaves(), 2);
     Data->AdvanceAfterAirPhase();
     TestEqual(TEXT("Second air clear advances to stage three"), Data->GetStage(), 3);
@@ -723,6 +735,8 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
 
     Handler.DestroyData(Data);
     TestEqual(TEXT("Campaign destroyed event published once"), CampaignDestroyedEvents, 1);
+    WaveTimers.DestroyAllData();
+    TestTrue(TEXT("Wave timers can deinitialize after cleanup"), WaveTimers.Deinitialize());
     return true;
 }
 

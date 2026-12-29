@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Config/BeachTimerConfig.h"
 #include "Data/BeachData.h"
+#include "Data/BeachDataHandle.h"
 #include "Time/BeachDateTime.h"
 
 /**

@@ -70,8 +70,8 @@ public:
         return StorageManager.Get();
     }
 
-    void BeginCombatPhase(float Now);
-    void BeginAirCombatPhase(float Now);
+    void BeginCombatPhase();
+    void BeginAirCombatPhase();
     void EndCombatPhase();
 
     /**

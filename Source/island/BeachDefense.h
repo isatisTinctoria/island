@@ -223,7 +223,7 @@ public:
     int32 GetRemaining() const;
     float GetHealth() const;
     float GetMaxHealth() const;
-    float GetNextWaveTime() const;
+    float GetNextWaveRemainingSeconds() const;
     bool IsPausedByMenu() const { return bPausedByMenu; }
     UFUNCTION(BlueprintCallable) void BeginCombat();
     UFUNCTION(BlueprintCallable) void BeginAirCombat();

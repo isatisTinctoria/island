@@ -939,7 +939,13 @@ int32 ABeachGameMode::GetActiveEnemies() const { const TBeachCampaignData* Data=
 int32 ABeachGameMode::GetRemaining() const { const TBeachCampaignData* Data=GetCampaignData(); return Data ? Data->GetRemaining() : 0; }
 float ABeachGameMode::GetHealth() const { const TBeachCampaignData* Data=GetCampaignData(); return Data ? Data->GetHealth() : 100.f; }
 float ABeachGameMode::GetMaxHealth() const { const TBeachCampaignData* Data=GetCampaignData(); return Data ? Data->GetMaxHealth() : 100.f; }
-float ABeachGameMode::GetNextWaveTime() const { const TBeachCampaignData* Data=GetCampaignData(); return Data ? Data->GetNextWaveTime() : 0.f; }
+float ABeachGameMode::GetNextWaveRemainingSeconds() const
+{
+    const TBeachCampaignData* Data=GetCampaignData();
+    if (!Data || !Data->HasWaveTimer()) return 0.f;
+    if (const auto Timer=Data->GetWaveTimer().Pin()) return static_cast<float>(Timer->GetRemainingTime().toDouble());
+    return 0.f;
+}
 
 void ABeachGameMode::InitializeIntro()
 {
@@ -971,7 +977,7 @@ void ABeachGameMode::InitializeIntro()
 void ABeachGameMode::BeginCombat()
 {
     if (!LogicCluster || IsCombatActive()) return;
-    LogicCluster->BeginCombatPhase(GetWorld()->GetTimeSeconds());
+        LogicCluster->BeginCombatPhase();
     ApplyCombatStartPresentation();
 }
 void ABeachGameMode::ApplyCombatStartPresentation()
@@ -996,7 +1002,7 @@ void ABeachGameMode::EndCombatForTravel()
 void ABeachGameMode::BeginAirCombat()
 {
     if (!LogicCluster) return;
-    LogicCluster->BeginAirCombatPhase(GetWorld()->GetTimeSeconds());
+        LogicCluster->BeginAirCombatPhase();
     ApplyCombatStartPresentation();
 }
 FTransform ABeachGameMode::GetStationTransform(int32 Station) const
@@ -1612,7 +1618,7 @@ void UBeachStatusWidget::UpdateScore()
         {
             const bool Waiting=!GM->IsFinished() && GM->GetActiveEnemies()==0 && GM->GetRemaining()==0;
             Countdown->SetVisibility(Waiting?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
-            Countdown->SetText(FText::FromString(FString::Printf(TEXT("下一波　%d"),FMath::Max(0,FMath::CeilToInt(GM->GetNextWaveTime()-GetWorld()->GetTimeSeconds())))));
+        Countdown->SetText(FText::FromString(FString::Printf(TEXT("下一波　%d"),FMath::Max(0,FMath::CeilToInt(GM->GetNextWaveRemainingSeconds())))));
         }
     }
 }
@@ -1738,7 +1744,7 @@ void ABeachHUD::DrawHUD()
         DrawRect(Amber,X-1,Y-1,2,2);
         DrawText(TEXT("MOUSE  AIM     LMB  FIRE     RMB  OPTICS"),White,28,H-45,GEngine->GetSmallFont(),1);
         if (GM->GetRemaining()==0 && GM->GetActiveEnemies()==0) {
-            const FString Tip = FString::Printf(TEXT("下一波　%d"),FMath::Max(0,FMath::CeilToInt(GM->GetNextWaveTime()-GetWorld()->GetTimeSeconds())));
+            const FString Tip = FString::Printf(TEXT("下一波　%d"),FMath::Max(0,FMath::CeilToInt(GM->GetNextWaveRemainingSeconds())));
             DrawRect(Dark,X-136,100,272,36); DrawText(Tip,Amber,X-105,108,GEngine->GetSmallFont(),1.2);
         }
     }
