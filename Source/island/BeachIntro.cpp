@@ -326,7 +326,7 @@ void ABeachIntroDirector::Initialize(ABeachGameMode* InMode, ABeachTurret* InTur
     IntroWidget=CreateWidget<UBeachIntroWidget>(PC,IntroWidgetClass);
     if (IntroWidget)
     {
-        IntroWidget->InitializeDirector(this);
+        IntroWidget->Reload(this);
         IntroWidget->AddToViewport(20);
         FInputModeGameAndUI IntroInput; IntroInput.SetWidgetToFocus(IntroWidget->TakeWidget()); PC->SetInputMode(IntroInput);
         PC->bShowMouseCursor=false; IntroWidget->SetKeyboardFocus();
@@ -338,7 +338,7 @@ void ABeachIntroDirector::CreateIntroWidget()
 {
     if (IntroWidget || !IntroWidgetClass || !PC) return;
     IntroWidget=CreateWidget<UBeachIntroWidget>(PC,IntroWidgetClass);
-    if (IntroWidget) { IntroWidget->InitializeDirector(this); IntroWidget->AddToViewport(20); }
+    if (IntroWidget) { IntroWidget->Reload(this); IntroWidget->AddToViewport(20); }
 }
 void ABeachIntroDirector::RefreshSkin()
 {
@@ -870,9 +870,21 @@ void ABeachIntroDirector::AdvanceSequence(float DeltaSeconds)
     }
 }
 
-void UBeachIntroWidget::InitializeDirector(ABeachIntroDirector* InDirector)
+bool UBeachIntroWidget::Initialize()
+{
+    return Super::Initialize();
+}
+
+void UBeachIntroWidget::Reload(ABeachIntroDirector* InDirector)
 {
     Director=InDirector;
+}
+
+void UBeachIntroWidget::OnDestroy()
+{
+    Director=nullptr;
+    NameField=nullptr;
+    AimSlider=nullptr;
 }
 
 void UBeachIntroWidget::NativeConstruct()
@@ -905,6 +917,12 @@ void UBeachIntroWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 {
     Super::NativeTick(Geometry,DeltaSeconds);
     if (Director) RefreshIntro();
+}
+
+void UBeachIntroWidget::NativeDestruct()
+{
+    OnDestroy();
+    Super::NativeDestruct();
 }
 
 void UBeachIntroWidget::DisplayPanel(const TCHAR* Name,bool bVisible)
@@ -1079,10 +1097,37 @@ UBeachRadarWidget::UBeachRadarWidget(const FObjectInitializer& ObjectInitializer
     TerrainBrush.DrawAs=ESlateBrushDrawType::Image;
 }
 
+bool UBeachRadarWidget::Initialize()
+{
+    return Super::Initialize();
+}
+
+void UBeachRadarWidget::Reload(ABeachGameMode* InMode)
+{
+    OnDestroy();
+    BoundMode=InMode;
+}
+
+void UBeachRadarWidget::OnDestroy()
+{
+    BoundMode.Reset();
+    Contacts.Reset();
+    TerrainTexture=nullptr;
+    TerrainBrush.SetResourceObject(nullptr);
+    RefreshTime=0.f;
+}
+
 void UBeachRadarWidget::NativeConstruct()
 {
     Super::NativeConstruct();
     SetVisibility(ESlateVisibility::HitTestInvisible);
+    Reload(Cast<ABeachGameMode>(UGameplayStatics::GetGameMode(this)));
+}
+
+void UBeachRadarWidget::NativeDestruct()
+{
+    OnDestroy();
+    Super::NativeDestruct();
 }
 
 void UBeachRadarWidget::BuildTerrain()
@@ -1138,7 +1183,11 @@ void UBeachRadarWidget::BuildTerrain()
 void UBeachRadarWidget::NativeTick(const FGeometry& Geometry,float DeltaSeconds)
 {
     Super::NativeTick(Geometry,DeltaSeconds);
-    auto* GM=Cast<ABeachGameMode>(UGameplayStatics::GetGameMode(this));
+    const ABeachGameMode* GM=BoundMode.Get();
+    if (!GM)
+    {
+        GM=Cast<ABeachGameMode>(UGameplayStatics::GetGameMode(this));
+    }
     if (!GM || !GM->IsCombatActive()) return;
     auto* RadarPawn=UGameplayStatics::GetPlayerPawn(this,0);
     if (!TerrainTexture || (RadarPawn && FVector::Dist2D(RadarPawn->GetActorLocation(),Origin)>900)) BuildTerrain();
@@ -1205,5 +1254,4 @@ int32 UBeachRadarWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo
     FSlateDrawElement::MakeLines(DrawElements,Layer+7,Geometry.ToPaintGeometry(),TArray<FVector2D>{Center+Aim*6,Center+Aim*16},ESlateDrawEffect::None,FLinearColor(.4f,1,.6f,1),true,2);
     return Layer+7;
 }
-
 

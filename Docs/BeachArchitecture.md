@@ -244,6 +244,10 @@ MakeShared<TData>()
 - `OnEnemyWebCastRequestedEvent(EnemyGuid)`：蜘蛛的冷却和施放资格由 EnemyData/
   Logic 决定。表现层检查射程并创建 `ABeachWebShot`，成功调用
   `ConfirmEnemyWebCast`，无目标或生成失败调用 `DeferEnemyWebCast`。
+- `UBeachIntroWidget` 提供 `Initialize()/Reload(Director*)/OnDestroy()`，
+  `UBeachRadarWidget` 提供 `Initialize()/Reload(GameMode*)/OnDestroy()`，
+  由引擎的 Construct/Destruct 驱动初始化与释放。雷达/菜单仍按设计在 Tick/Paint
+  中读取世界或导演的实时表现状态，不再拥有或修改战斗 Data。
 - GameMode 的 `WebUntil/FrenzyUntil/SupplyMessage` 兼容镜像已删除；
   StatusWidget 直接读已绑定的 SupplyData 事件与当前状态。
 - 仍存在的旧边界：Logic 通过 `UBeachTravelSession` 直接处理 `Consume`、
@@ -280,8 +284,9 @@ MakeShared<TData>()
   的 Consume/RecordKill/AwardNoodles，需要决定用接口端口还是领域事件适配后再迁移。
 - 全局放置/碰撞/回收规则与每波布局、Supply 技能瞄准/范围参数已移到
   `Presentation/` 配置；GameMode 持有并使用这些表现参数。
-- IntroWidget/RadarWidget 尚未全面采用 Initialize/Reload/OnDestroy 与事件；
-  StatusWidget、敌人血量绑定已完成，UI 部分时间显示仍待清理。
+- StatusWidget、IntroWidget、RadarWidget 都已有 Initialize/Reload/OnDestroy
+  入口；剩余的是倒计时/Buff 剩余时间等时间型 UI 刷新、旧 Profile 读取的事件化，
+  以及 UI 完整事件化/视觉重构的后续设计。
 - HUD/Widget 完整事件化与视觉重构另行讨论。
 - 继续迁移经济（商店/背包数量/资源）与序章，再处理 UI 重构；最后统一处理
   蓝图资产中的旧命名。

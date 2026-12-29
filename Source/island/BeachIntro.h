@@ -165,13 +165,16 @@ class ISLAND_API UBeachIntroWidget : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void InitializeDirector(ABeachIntroDirector* InDirector);
+    virtual bool Initialize() override;
+    void Reload(ABeachIntroDirector* InDirector);
+    void OnDestroy();
     UFUNCTION(BlueprintCallable) void UpdatePresentation();
     UFUNCTION(BlueprintImplementableEvent) void RefreshIntro();
     virtual FReply NativeOnKeyDown(const FGeometry& Geometry,const FKeyEvent& KeyEvent) override;
 
 protected:
     virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry,float DeltaSeconds) override;
 
 private:
@@ -212,11 +215,15 @@ class ISLAND_API UBeachRadarWidget : public UUserWidget
     GENERATED_BODY()
 public:
     UBeachRadarWidget(const FObjectInitializer& ObjectInitializer);
+    virtual bool Initialize() override;
+    void Reload(ABeachGameMode* InMode);
+    void OnDestroy();
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Radar") float Range = 3900.f;
 
 protected:
     virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry,float DeltaSeconds) override;
     virtual int32 NativePaint(const FPaintArgs& Args,const FGeometry& Geometry,const FSlateRect& CullingRect,
         FSlateWindowElementList& DrawElements,int32 Layer,const FWidgetStyle& Style,bool bParentEnabled) const override;
@@ -231,8 +238,8 @@ private:
     TArray<FVector2D> Contacts;
     float Heading = 0.f;
     float RefreshTime = 0.f;
+    TWeakObjectPtr<ABeachGameMode> BoundMode;
 };
-
 
 
 
