@@ -1249,7 +1249,7 @@ void ABeachGameMode::TickDemo()
 #endif
 void ABeachGameMode::UpdateWaves()
 {
-    if (LogicCluster) LogicCluster->UpdateWaves(GetWorld()->GetTimeSeconds());
+    if (LogicCluster) LogicCluster->UpdateWaves();
 }
 void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyKind Kind)
 {

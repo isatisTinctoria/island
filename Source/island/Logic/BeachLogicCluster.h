@@ -118,7 +118,7 @@ public:
     void ResolveWaveEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData, bool bKilled);
     void ReportLostEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData);
     bool IsEnemyLive(const ABeachEnemy* Enemy) const;
-    void UpdateWaves(float Now);
+    void UpdateWaves();
     void EndMatchResult(bool bWon);
     void ApplyWebDebuff();
     void UseSupply(EBeachSupply Supply);
@@ -149,7 +149,6 @@ private:
     TMap<FGuid, EBeachEnemyKind> LiveEnemies;
     TArray<EBeachEnemyKind> RequeuedKinds;
     TBeachDataHandle<const TBeachTimerData> NextSpawnTimer;
-    float CurrentTime = 0.f;
     int32 WaveSpawnCursor = 0;
     TMap<FGuid, FBeachPendingEnemySpawn> PendingSpawnRequests;
     void ClearSpawnTimer();

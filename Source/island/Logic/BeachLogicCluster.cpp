@@ -830,14 +830,12 @@ void UBeachLogicCluster::StartNextSegment()
     }
 }
 
-void UBeachLogicCluster::UpdateWaves(float Now)
+void UBeachLogicCluster::UpdateWaves()
 {
     if (!bInitialized || !CampaignData.IsValid() || !CampaignData->config)
     {
         return;
     }
-    CurrentTime = Now;
-
     RefreshLiveEnemies();
     const FBeachStageConfig* StageConfig = CampaignData->GetStageConfig();
     if (!StageConfig)
