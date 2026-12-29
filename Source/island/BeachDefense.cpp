@@ -1586,10 +1586,10 @@ void UBeachStatusWidget::Reload(UBeachLogicCluster* InLogic,const TBeachCampaign
         SupplyChangedHandle=SupplyData->OnChangedEvent.AddUObject(this,&UBeachStatusWidget::HandleSupplyChangedEvent);
         SupplyDestroyedHandle=SupplyData->OnDestroyedEvent.AddUObject(this,&UBeachStatusWidget::HandleSupplyDestroyedEvent);
     }
-    RebindTimerEvents();
     UpdateScore();
     UpdateIntegrity();
     UpdateSupplies();
+    UpdateTimePresentation();
     UpdateResult();
 }
 void UBeachStatusWidget::UnbindStatusEvents()
@@ -1608,46 +1608,6 @@ void UBeachStatusWidget::UnbindStatusEvents()
     CampaignDestroyedHandle.Reset();
     SupplyChangedHandle.Reset();
     SupplyDestroyedHandle.Reset();
-    UnbindTimerEvents();
-}
-void UBeachStatusWidget::RebindTimerEvents()
-{
-    UnbindTimerEvents();
-    TArray<TSharedPtr<const TBeachTimerData>> ActiveTimers;
-    auto Collect=[&ActiveTimers](const TBeachDataHandle<const TBeachTimerData>& Handle)
-    {
-        if (const TSharedPtr<const TBeachTimerData> Timer=Handle.Pin())
-        {
-            ActiveTimers.AddUnique(Timer);
-        }
-    };
-    if (Campaign) Collect(Campaign->GetWaveTimer());
-    if (SupplyData)
-    {
-        Collect(SupplyData->GetWebTimer());
-        Collect(SupplyData->GetFrenzyTimer());
-        Collect(SupplyData->GetMessageTimer());
-    }
-    for (const TSharedPtr<const TBeachTimerData>& Timer : ActiveTimers)
-    {
-        FStatusTimerBinding Binding;
-        Binding.Timer=Timer;
-        Binding.TimeChangedHandle=Timer->OnTimeChangedEvent.AddUObject(this,&UBeachStatusWidget::HandleTimerTimeChangedEvent);
-        Binding.DestroyedHandle=Timer->OnDestroyedEvent.AddUObject(this,&UBeachStatusWidget::HandleTimerDestroyedEvent);
-        TimerBindings.Add(MoveTemp(Binding));
-    }
-}
-void UBeachStatusWidget::UnbindTimerEvents()
-{
-    for (const FStatusTimerBinding& Binding : TimerBindings)
-    {
-        if (const TSharedPtr<const TBeachTimerData> Timer=Binding.Timer.Pin())
-        {
-            if (Binding.TimeChangedHandle.IsValid()) Timer->OnTimeChangedEvent.Remove(Binding.TimeChangedHandle);
-            if (Binding.DestroyedHandle.IsValid()) Timer->OnDestroyedEvent.Remove(Binding.DestroyedHandle);
-        }
-    }
-    TimerBindings.Reset();
 }
 void UBeachStatusWidget::OnDestroy()
 {
@@ -1659,21 +1619,15 @@ void UBeachStatusWidget::OnDestroy()
 }
 void UBeachStatusWidget::HandleCampaignChangedEvent()
 {
-    RebindTimerEvents();
     UpdateScore();
     UpdateIntegrity();
     UpdateSupplies();
+    UpdateTimePresentation();
     UpdateResult();
 }
 void UBeachStatusWidget::HandleCampaignDestroyedEvent() { OnDestroy(); }
-void UBeachStatusWidget::HandleSupplyChangedEvent() { RebindTimerEvents(); UpdateSupplies(); }
+void UBeachStatusWidget::HandleSupplyChangedEvent() { UpdateSupplies(); }
 void UBeachStatusWidget::HandleSupplyDestroyedEvent() { OnDestroy(); }
-void UBeachStatusWidget::HandleTimerTimeChangedEvent()
-{
-    UpdateScore();
-    UpdateBattleStatus();
-}
-void UBeachStatusWidget::HandleTimerDestroyedEvent() { HandleTimerTimeChangedEvent(); }
 void UBeachStatusWidget::NativeConstruct()
 {
     Super::NativeConstruct();
@@ -1686,6 +1640,7 @@ void UBeachStatusWidget::NativeTick(const FGeometry& Geometry, float DeltaSecond
     Super::NativeTick(Geometry,DeltaSeconds);
     RefreshStatus();
     UpdateProfileLabels();
+    UpdateTimePresentation();
 }
 void UBeachStatusWidget::UpdateScore()
 {
@@ -1697,13 +1652,24 @@ void UBeachStatusWidget::UpdateScore()
                 FString::Printf(TEXT("第 %d 站  %d/%d  击杀 %d"),GM->GetStage(),GM->GetWave(),GM->GetTotalWaves(),GM->GetKills())));
         if (auto* Hostiles=Cast<UTextBlock>(GetWidgetFromName(TEXT("Hostiles"))))
             Hostiles->SetText(FText::FromString(FString::Printf(TEXT("剩余敌人  %02d"),GM->GetActiveEnemies()+GM->GetRemaining())));
+    }
+}
+void UBeachStatusWidget::UpdateCountdown()
+{
+    if (auto* GM=Mode(this))
+    {
         if (auto* Countdown=Cast<UTextBlock>(GetWidgetFromName(TEXT("Countdown"))))
         {
             const bool Waiting=!GM->IsFinished() && GM->GetActiveEnemies()==0 && GM->GetRemaining()==0;
             Countdown->SetVisibility(Waiting?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
-        Countdown->SetText(FText::FromString(FString::Printf(TEXT("下一波　%d"),FMath::Max(0,FMath::CeilToInt(GM->GetNextWaveRemainingSeconds())))));
+            Countdown->SetText(FText::FromString(FString::Printf(TEXT("下一波　%d"),FMath::Max(0,FMath::CeilToInt(GM->GetNextWaveRemainingSeconds())))));
         }
     }
+}
+void UBeachStatusWidget::UpdateTimePresentation()
+{
+    UpdateCountdown();
+    UpdateBattleStatus();
 }
 void UBeachStatusWidget::UpdateIntegrity()
 {

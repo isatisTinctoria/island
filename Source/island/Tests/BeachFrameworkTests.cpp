@@ -905,11 +905,8 @@ bool FBeachTimerDataTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Elapsed time starts at zero"), Timer->GetElapsedTime().IsZero());
 
     int32 DestroyedEvents = 0;
-    int32 TimeChangedEvents = 0;
     Timer->OnDestroyedEvent.AddLambda([&DestroyedEvents] { ++DestroyedEvents; });
-    Timer->OnTimeChangedEvent.AddLambda([&TimeChangedEvents] { ++TimeChangedEvents; });
     TestEqual(TEXT("One second tick advances timer"), Handler.Tick(1.f, false), 0);
-    TestEqual(TEXT("Timer time change event publishes during updates"), TimeChangedEvents, 1);
     TestTrue(TEXT("Remaining time decreases by delta"), Timer->GetRemainingTime() == FBeachDateTime::FromMilliseconds(3000));
     TestTrue(TEXT("Elapsed time increases by delta"), Timer->GetElapsedTime() == FBeachDateTime::FromMilliseconds(1000));
     TestFalse(TEXT("Timer is not expired early"), Timer->IsExpired());
@@ -941,7 +938,6 @@ bool FBeachTimerDataTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Unpaused tick expires elapsed timer"), Handler.Tick(5.f, false), 1);
     TestFalse(TEXT("Expired timer handle expires after sweep"), Timer.IsValid());
     TestEqual(TEXT("Destroyed event is broadcast during handler sweeps"), DestroyedEvents, 1);
-    TestEqual(TEXT("Timer stops publishing time changes after destruction"), TimeChangedEvents, 4);
     TestEqual(TEXT("All timers are released"), Handler.NumActiveData(), 0);
     TestTrue(TEXT("Timer handler can deinitialize after sweep"), Handler.Deinitialize());
     return true;

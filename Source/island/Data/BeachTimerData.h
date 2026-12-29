@@ -6,8 +6,6 @@
 #include "Data/BeachDataHandle.h"
 #include "Time/BeachDateTime.h"
 
-DECLARE_MULTICAST_DELEGATE(FBeachTimerTimeChangedEvent);
-
 /**
  * One running duration. Only the DataHandler updates it and decides when it is
  * destroyed; this object merely exposes derived time values and broadcasts the
@@ -45,7 +43,6 @@ public:
         {
             bMarkedForDestroy = true;
         }
-        OnTimeChangedEvent.Broadcast();
     }
 
     bool Extend(const FBeachDateTime& DeltaTime)
@@ -136,7 +133,4 @@ private:
     FBeachDateTime totalPausedTime;
     bool bContinueDuringPause = false;
     bool bMarkedForDestroy = false;
-
-public:
-    mutable FBeachTimerTimeChangedEvent OnTimeChangedEvent;
 };

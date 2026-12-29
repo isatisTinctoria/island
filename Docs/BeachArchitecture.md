@@ -335,12 +335,14 @@ MakeShared<TData>()
 - 时间模块落地：`FBeachDateTime`、启动锚定 `FBeachSessionClock`、TimerData 与
   TimerDataHandler；炮台冷却、蛛网冷却、Supply Buff/消息、下一波倒计时、刷怪间隔
   均迁为 Timer 弱句柄；Config 时长统一为 `FBeachDateTime`。
-- `TBeachTimerData` 每次更新时间广播 `OnTimeChangedEvent`，到期由 Handler 统一销毁
-  并广播 `OnDestroyedEvent`。StatusWidget 订阅当前 Campaign/Supply 关联的 Timer
-  时间变化、消亡事件，Supply/Campaign 变更时重绑句柄；分数、倒计时、Buff/消息
-  均事件驱动刷新，不再在 `NativeTick` 轮询这些局内数据。
-- `NativeTick` 只保留蓝图表演刷新 `RefreshStatus()` 与旧 Profile 的金币/补给数量
-  标签刷新；旧 Profile 读取按决定保持原实现，不改局外资源语义。
+- TimerData 不提供每帧变化事件；它只在生命周期结束由 Handler 统一销毁并广播
+  `OnDestroyedEvent`。连续变化的时间显示属于 UI 表演，不通过每帧广播同步回调模拟刷新。
+- StatusWidget 的 `NativeTick` 直接读取 Campaign 的下一波 Timer、Supply 的 Web/
+  Frenzy/Message Timer，刷新倒计时、Buff 剩余时间与消息显示；Timer 到期被 Handler
+  销毁后弱句柄失效，下一次 UI 更新自然显示为非活动。分数、基地生命、结果面板、
+  Supply 状态变化等离散状态仍通过 Campaign/Supply 事件刷新；`RefreshStatus()`
+  继续承担蓝图视觉表演。
+- 旧 Profile 的金币/补给数量标签仍由 `NativeTick` 读取旧实现，按决定不改局外资源语义。
 
 待后续讨论（本轮明确不改）：
 
@@ -358,16 +360,19 @@ MakeShared<TData>()
 - 当前框架测试 10 项：CacheData、CampaignData、CombatData、DataLifecycle、
   DateTime、EnemyDataEvent、EnemyDataResolution、StorageManager、SupplyData、
   TimerData。
-- 时间模块与 UI 事件化后的最终验证：编译成功；10 项自动化全部通过。
-  `TimerData` 覆盖创建/延长/暂停继续与冻结/原始时间/墙钟时间/时间变化事件/
+- 时间模块与 UI 事件边界调整后的最终验证：编译成功；10 项自动化全部通过。
+  `TimerData` 覆盖创建/延长/暂停继续与冻结/原始时间/墙钟时间/
   到期统一销毁与消亡事件；`DateTime` 覆盖毫秒边界、跨月跨年、转换/运算符/中文显示。
 - 最终 `-BeachDemo` 全战役通过：`victory=1 kills=83 health=100`、
   `CAMPAIGN_NOODLES_RECOVERED`、`spawns=83`、0 运行错误。
 - `-BeachCampaignUITest -BeachWebHitTest` 运行通过：强制首个刷怪为 Spider 后日志
   依次出现 `DEFENCE_SPAWN kind=3`、`WEB_SHOT_FIRED`、`WEB_SHOT_HIT`、`CAMPAIGN_WEB`；
   同时验证暂停/恢复、3 次 `CAMPAIGN_SUPPLY used`、0 错误。这覆盖真实蛛网弹创建、
-  飞行命中、Supply Web Timer 创建与 UI 事件重绑链路。
+  飞行命中、Supply Web Timer 创建与 UI 通过弱句柄读取剩余时间的链路。
 - `-BeachCampaignUITest -BeachTimerPauseTest` 运行通过：暂停 1.50 秒后
   `TIMER_PAUSE_TEST elapsed=1.50 stopped_alive=1 running_alive=0 remaining=1.00`，
   即冻结类 Timer 仍存活且剩余时间保持 1.00 秒，继续类 Timer 在暂停期间到期并被销毁；
   另有 3 次补给与暂停/恢复成功，0 错误。
+- UI 取消每帧时间事件、恢复 Tick 读取后，同时启用 `-BeachWebHitTest` 与
+  `-BeachTimerPauseTest` 复测通过：`WEB_SHOT_HIT`、暂停计时断言、3 次补给均正常，
+  0 错误；之后 `-BeachDemo` 仍为 83 击杀、100 生命、0 错误。

@@ -335,19 +335,10 @@ private:
     void HandleSupplyChangedEvent();
     void HandleSupplyDestroyedEvent();
     void UnbindStatusEvents();
-    void RebindTimerEvents();
-    void UnbindTimerEvents();
-    void HandleTimerTimeChangedEvent();
-    void HandleTimerDestroyedEvent();
+    void UpdateTimePresentation();
+    void UpdateCountdown();
     void UpdateBattleStatus();
     void UpdateProfileLabels();
-    struct FStatusTimerBinding
-    {
-        TWeakPtr<const TBeachTimerData> Timer;
-        FDelegateHandle TimeChangedHandle;
-        FDelegateHandle DestroyedHandle;
-    };
-    TArray<FStatusTimerBinding> TimerBindings;
     UBeachLogicCluster* Logic=nullptr;
     const TBeachCampaignData* Campaign=nullptr;
     const TBeachSupplyData* SupplyData=nullptr;
