@@ -744,34 +744,48 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
     int32 SupplyDestroyedEvents = 0;
     Data->OnChangedEvent.AddLambda([&SupplyChangedEvents] { ++SupplyChangedEvents; });
     Data->OnDestroyedEvent.AddLambda([&SupplyDestroyedEvents] { ++SupplyDestroyedEvents; });
-    TestFalse(TEXT("No web debuff initially"), Data->IsWebActive(10.f));
-    TestFalse(TEXT("No frenzy initially"), Data->IsFrenzyActive(10.f));
-    TestTrue(TEXT("Neutral fire interval scale"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(10.f), 1.f));
-    TestTrue(TEXT("Neutral damage scale"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(10.f), 1.f));
+    TestFalse(TEXT("No web debuff initially"), Data->IsWebActive());
+    TestFalse(TEXT("No frenzy initially"), Data->IsFrenzyActive());
+    TestTrue(TEXT("Neutral fire interval scale"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(), 1.f));
+    TestTrue(TEXT("Neutral damage scale"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(), 1.f));
 
-    Data->ApplyWeb(10.f);
-    TestTrue(TEXT("Web duration comes from config"), FMath::IsNearlyEqual(Data->GetWebUntil(), 14.f));
-    TestTrue(TEXT("Web active before expiry"), Data->IsWebActive(13.9f));
-    TestFalse(TEXT("Web expired at end time"), Data->IsWebActive(14.f));
-    TestTrue(TEXT("Web slows fire interval"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(13.f), 2.4f));
-    TestTrue(TEXT("Web does not change damage"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(13.f), 1.f));
+    FBeachTimerConfig SupplyTimerConfig(BeachConfigIds::TimerRuntime);
+    FBeachFakeTimeProvider SupplyClock;
+    SupplyClock.Current = FBeachDateTime::FromMilliseconds(10000);
+    TBeachTimerDataHandler SupplyTimers;
+    TestTrue(TEXT("Supply timer handler initializes"), SupplyTimers.Initialize({&SupplyTimerConfig}));
+    SupplyTimers.SetTimeProvider(&SupplyClock);
+    Data->SetWebTimer(SupplyTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->WebDuration), false));
+    TestTrue(TEXT("Web timer comes from supply config duration"),
+        Data->GetWebTimer().IsValid()
+        && Data->GetWebTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(4000));
+    SupplyTimers.Tick(3.f, false);
+    TestTrue(TEXT("Web active before timer expiry"), Data->IsWebActive());
+    TestTrue(TEXT("Web slows fire interval"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(), 2.4f));
+    TestTrue(TEXT("Web does not change damage"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(), 1.f));
 
-    Data->SetMessage(TEXT("蛛网命中"), 10.f);
-    Data->ClearExpiredMessage(12.5f);
-    TestEqual(TEXT("Message remains before its expiry"), Data->GetSupplyMessage(), FString(TEXT("蛛网命中")));
-    Data->ClearExpiredMessage(12.7f);
-    TestTrue(TEXT("Message clears after expiry"), Data->GetSupplyMessage().IsEmpty());
+    SupplyClock.Current += FBeachDateTime::FromMilliseconds(3000);
+    Data->SetMessage(TEXT("蛛网命中"), SupplyTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->MessageDuration), false));
+    SupplyTimers.Tick(2.5f, false);
+    TestFalse(TEXT("Web weak handle expires when timer data is destroyed"), Data->IsWebActive());
+    TestEqual(TEXT("Message remains before its timer expires"), Data->GetSupplyMessage(), FString(TEXT("蛛网命中")));
+    TestTrue(TEXT("Message timer still active before expiry"), Data->HasMessage());
+    SupplyTimers.Tick(0.2f, false);
+    TestFalse(TEXT("Message clears after its timer expires"), Data->HasMessage());
 
-    Data->StartFrenzy(20.f);
-    TestTrue(TEXT("Frenzy duration comes from config"), FMath::IsNearlyEqual(Data->GetFrenzyUntil(), 30.f));
-    TestTrue(TEXT("Frenzy speeds fire interval"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(25.f), 0.46f));
-    TestTrue(TEXT("Frenzy raises damage"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(25.f), 1.5f));
+    SupplyClock.Current += FBeachDateTime::FromMilliseconds(2700);
+    Data->SetFrenzyTimer(SupplyTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->FrenzyDuration), false));
+    TestTrue(TEXT("Frenzy duration comes from config"),
+        Data->GetFrenzyTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(10000));
+    TestTrue(TEXT("Frenzy speeds fire interval"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(), 0.46f));
+    TestTrue(TEXT("Frenzy raises damage"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(), 1.5f));
 
-    Data->ApplyWeb(25.f);
-    TestTrue(TEXT("Fire scaling composes web and frenzy"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(26.f), 2.4f * 0.46f));
-    Data->ClearWeb();
-    TestFalse(TEXT("Wine-equivalent clear removes web"), Data->IsWebActive(26.f));
-    TestTrue(TEXT("Clearing web keeps frenzy active"), Data->IsFrenzyActive(26.f));
+    Data->SetWebTimer(SupplyTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->WebDuration), false));
+    TestTrue(TEXT("Fire scaling composes web and frenzy"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(), 2.4f * 0.46f));
+    SupplyTimers.DestroyData(Data->GetWebTimer().GetGuid());
+    Data->SetWebTimer({});
+    TestFalse(TEXT("Wine-equivalent clear removes web"), Data->IsWebActive());
+    TestTrue(TEXT("Clearing web keeps frenzy active"), Data->IsFrenzyActive());
     TestTrue(TEXT("Wine heal value comes from config"), FMath::IsNearlyEqual(Data->GetWineHeal(), 35.f));
     TestTrue(TEXT("Firestorm damage comes from supply config"), FMath::IsNearlyEqual(ConfigObject->FirestormDamage, 190.f));
     TestTrue(TEXT("Bird strike damage comes from supply config"), FMath::IsNearlyEqual(ConfigObject->BirdStrikeDamage, 190.f));

@@ -1068,21 +1068,21 @@ void ABeachGameMode::ReturnToMenu()
 }
 float ABeachGameMode::FireIntervalScale() const
 {
-    return LogicCluster?LogicCluster->GetFireIntervalScale(GetWorld()->GetTimeSeconds()):1.f;
+    return LogicCluster?LogicCluster->GetFireIntervalScale():1.f;
 }
-float ABeachGameMode::RoundDamageScale() const { return LogicCluster?LogicCluster->GetRoundDamageScale(GetWorld()->GetTimeSeconds()):1.f; }
+float ABeachGameMode::RoundDamageScale() const { return LogicCluster?LogicCluster->GetRoundDamageScale():1.f; }
 void ABeachGameMode::ApplyWebDebuff()
 {
     if (LogicCluster)
     {
-        LogicCluster->ApplyWebDebuff(GetWorld()->GetTimeSeconds());
+        LogicCluster->ApplyWebDebuff();
     }
 }
 void ABeachGameMode::UseSupply(EBeachSupply Supply)
 {
     if (LogicCluster && !bPausedByMenu)
     {
-        LogicCluster->UseSupply(Supply,GetWorld()->GetTimeSeconds());
+        LogicCluster->UseSupply(Supply);
     }
 }
 void ABeachGameMode::RestartDefence()
@@ -1101,10 +1101,6 @@ void ABeachGameMode::Tick(float DeltaSeconds)
     if (IsFinished()) return;
     if (!bIntroInitialized) InitializeIntro();
     if (!IsCombatActive()) return;
-    if (LogicCluster)
-    {
-        LogicCluster->TickSupplyState(GetWorld()->GetTimeSeconds());
-    }
     WaveTick();
 #if !UE_BUILD_SHIPPING
     if (bDemo) TickDemo();
@@ -1645,10 +1641,11 @@ void UBeachStatusWidget::UpdateSupplies()
         if (auto* Qty=Cast<UTextBlock>(GetWidgetFromName(*FString::Printf(TEXT("SupplyCount%d"),I))))
             Qty->SetText(FText::FromString(FString::Printf(TEXT("%d"),Profile->Supplies[I])));
     FString Buffs;
-    const float Now=GetWorld()->GetTimeSeconds();
-    const FString Message=SupplyData?SupplyData->GetSupplyMessage():FString();
-    if (SupplyData && SupplyData->IsWebActive(Now)) Buffs+=FString::Printf(TEXT("蛛网 %.0fs "),SupplyData->GetWebUntil()-Now);
-    if (SupplyData && SupplyData->IsFrenzyActive(Now)) Buffs+=FString::Printf(TEXT("狂暴 %.0fs"),SupplyData->GetFrenzyUntil()-Now);
+    const FString Message=SupplyData&&SupplyData->HasMessage()?SupplyData->GetSupplyMessage():FString();
+    if (SupplyData && SupplyData->IsWebActive())
+        if (const auto Web=SupplyData->GetWebTimer().Pin()) Buffs+=FString::Printf(TEXT("蛛网 %s "),*Web->GetRemainingTime().toString());
+    if (SupplyData && SupplyData->IsFrenzyActive())
+        if (const auto Frenzy=SupplyData->GetFrenzyTimer().Pin()) Buffs+=FString::Printf(TEXT("狂暴 %s"),*Frenzy->GetRemainingTime().toString());
     if (auto* Status=Cast<UTextBlock>(GetWidgetFromName(TEXT("CombatStatus"))))
         Status->SetText(FText::FromString(Message.IsEmpty()?Buffs:Message+TEXT("  ")+Buffs));
 }

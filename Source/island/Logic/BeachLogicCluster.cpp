@@ -418,45 +418,57 @@ bool UBeachLogicCluster::DeferEnemyWebCast(const FGuid& EnemyGuid)
     return true;
 }
 
-float UBeachLogicCluster::GetFireIntervalScale(float Now) const
+float UBeachLogicCluster::GetFireIntervalScale() const
 {
-    return SupplyData.IsValid() ? SupplyData->GetFireIntervalScale(Now) : 1.f;
+    return SupplyData.IsValid() ? SupplyData->GetFireIntervalScale() : 1.f;
 }
 
-float UBeachLogicCluster::GetRoundDamageScale(float Now) const
+float UBeachLogicCluster::GetRoundDamageScale() const
 {
-    return SupplyData.IsValid() ? SupplyData->GetRoundDamageScale(Now) : 1.f;
+    return SupplyData.IsValid() ? SupplyData->GetRoundDamageScale() : 1.f;
 }
 
-void UBeachLogicCluster::SetSupplyMessage(const FString& Text, float Now)
+void UBeachLogicCluster::SetSupplyMessage(const FString& Text)
 {
-    if (SupplyData.IsValid())
+    if (!SupplyData.IsValid() || !TimerHandler.IsValid())
     {
-        SupplyData->SetMessage(Text, Now);
+        return;
     }
-}
-
-void UBeachLogicCluster::TickSupplyState(float Now)
-{
-    if (SupplyData.IsValid())
+    if (const TSharedPtr<const TBeachTimerData> OldMessage = SupplyData->GetMessageTimer().Pin())
     {
-        SupplyData->ClearExpiredMessage(Now);
+        TimerHandler->DestroyData(OldMessage->GetGuid());
     }
+    const TBeachDataHandle<TBeachTimerData> Timer = TimerHandler->CreateTimer(
+        FBeachDateTime::FromSeconds(SupplyData->config->MessageDuration), false);
+    SupplyData->SetMessage(Timer.IsValid() ? Text : FString(), Timer);
 }
 
-void UBeachLogicCluster::ApplyWebDebuff(float Now)
+void UBeachLogicCluster::ApplyWebDebuff()
 {
-    if (!CampaignData.IsValid() || !SupplyData.IsValid() || !CampaignData->IsCombatActive() || CampaignData->IsFinished())
+    if (!CampaignData.IsValid() || !SupplyData.IsValid() || !TimerHandler.IsValid() || !CampaignData->IsCombatActive() || CampaignData->IsFinished())
     {
         return;
     }
 
-    SupplyData->ApplyWeb(Now);
-    SetSupplyMessage(TEXT("蛛网命中！射速降低"), Now);
+    const FBeachDateTime Duration = FBeachDateTime::FromSeconds(SupplyData->config->WebDuration);
+    if (const TSharedPtr<const TBeachTimerData> Existing = SupplyData->GetWebTimer().Pin())
+    {
+        const TSharedPtr<TBeachTimerData> MutableTimer = TimerHandler->FindMutableData(Existing->GetGuid());
+        const FBeachDateTime Remaining = Existing->GetRemainingTime();
+        if (MutableTimer.IsValid() && Remaining < Duration)
+        {
+            MutableTimer->Extend(Duration - Remaining);
+        }
+    }
+    else
+    {
+        SupplyData->SetWebTimer(TimerHandler->CreateTimer(Duration, false));
+    }
+    SetSupplyMessage(TEXT("蛛网命中！射速降低"));
     UE_LOG(LogTemp, Display, TEXT("CAMPAIGN_WEB"));
 }
 
-void UBeachLogicCluster::UseSupply(EBeachSupply Supply, float Now)
+void UBeachLogicCluster::UseSupply(EBeachSupply Supply)
 {
     ABeachGameMode* GameMode = OwnerGameMode.Get();
     if (!GameMode || !CampaignData.IsValid() || !SupplyData.IsValid()
@@ -472,24 +484,24 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply, float Now)
     }
     if (Supply == EBeachSupply::RiceWine
         && CampaignData->GetHealth() >= CampaignData->GetMaxHealth()
-        && !SupplyData->IsWebActive(Now))
+        && !SupplyData->IsWebActive())
     {
-        SetSupplyMessage(TEXT("生命已满，当前无负面状态"), Now);
+        SetSupplyMessage(TEXT("生命已满，当前无负面状态"));
         return;
     }
     if (Supply == EBeachSupply::Firestorm && CampaignData->IsAirCombat())
     {
-        SetSupplyMessage(TEXT("喷火仅可用于地面战斗"), Now);
+        SetSupplyMessage(TEXT("喷火仅可用于地面战斗"));
         return;
     }
     if (Supply == EBeachSupply::Birds && !CampaignData->IsAirCombat())
     {
-        SetSupplyMessage(TEXT("飞鸟大招仅可用于空战"), Now);
+        SetSupplyMessage(TEXT("飞鸟大招仅可用于空战"));
         return;
     }
     if (!Session->Consume(Supply))
     {
-        SetSupplyMessage(TEXT("物资不足，可在商店购买"), Now);
+        SetSupplyMessage(TEXT("物资不足，可在商店购买"));
         return;
     }
 
@@ -497,19 +509,28 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply, float Now)
     {
         case EBeachSupply::RiceWine:
             CampaignData->Heal(SupplyData->GetWineHeal());
-            SupplyData->ClearWeb();
-            SetSupplyMessage(TEXT("米酒：恢复生命，负面状态解除"), Now);
+            if (const TSharedPtr<const TBeachTimerData> OldWeb = SupplyData->GetWebTimer().Pin())
+            {
+                TimerHandler->DestroyData(OldWeb->GetGuid());
+            }
+            SupplyData->SetWebTimer({});
+            SetSupplyMessage(TEXT("米酒：恢复生命，负面状态解除"));
             break;
         case EBeachSupply::SpicyNoodles:
-            SupplyData->StartFrenzy(Now);
-            SetSupplyMessage(FString::Printf(TEXT("火鸡面：狂暴 %.0f 秒"), SupplyData->GetFrenzyDuration()), Now);
+            if (const TSharedPtr<const TBeachTimerData> OldFrenzy = SupplyData->GetFrenzyTimer().Pin())
+            {
+                TimerHandler->DestroyData(OldFrenzy->GetGuid());
+            }
+            SupplyData->SetFrenzyTimer(TimerHandler->CreateTimer(
+                FBeachDateTime::FromSeconds(SupplyData->config->FrenzyDuration), false));
+            SetSupplyMessage(FString::Printf(TEXT("火鸡面：狂暴 %.0f 秒"), SupplyData->GetFrenzyDuration()));
             break;
         case EBeachSupply::Firestorm:
-            SetSupplyMessage(TEXT("喷火！"), Now);
+            SetSupplyMessage(TEXT("喷火！"));
             OnAreaSkillRequestedEvent.Broadcast(Supply);
             break;
         case EBeachSupply::Birds:
-            SetSupplyMessage(TEXT("飞鸟突袭！"), Now);
+            SetSupplyMessage(TEXT("飞鸟突袭！"));
             OnAreaSkillRequestedEvent.Broadcast(Supply);
             break;
         default:

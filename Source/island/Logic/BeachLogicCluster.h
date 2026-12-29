@@ -121,17 +121,16 @@ public:
     bool IsEnemyLive(const ABeachEnemy* Enemy) const;
     void UpdateWaves(float Now);
     void EndMatchResult(bool bWon);
-    void ApplyWebDebuff(float Now);
-    void UseSupply(EBeachSupply Supply, float Now);
-    void TickSupplyState(float Now);
-    float GetFireIntervalScale(float Now) const;
-    float GetRoundDamageScale(float Now) const;
+    void ApplyWebDebuff();
+    void UseSupply(EBeachSupply Supply);
+    float GetFireIntervalScale() const;
+    float GetRoundDamageScale() const;
 
 private:
     EBeachEnemyKind ChooseEnemyKind(const FBeachWaveConfig& WaveConfig, int32 SpawnOffset) const;
     void RefreshLiveEnemies();
     void StartNextSegment();
-    void SetSupplyMessage(const FString& Text, float Now);
+    void SetSupplyMessage(const FString& Text);
     TSharedPtr<TBeachEnemyData> FindMutableEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData) const;
     TSharedPtr<TBeachProjectileData> FindMutableProjectile(const TBeachDataHandle<const TBeachProjectileData>& ProjectileData) const;
     TSharedPtr<TBeachTurretData> FindMutableTurret(const TBeachDataHandle<const TBeachTurretData>& InTurretData) const;

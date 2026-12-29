@@ -47,7 +47,7 @@ Source/island/Data/
     BeachProjectileDataHandler.h   炮弹 Data 处理器别名
     BeachCampaignData.h            本局基地生命/击杀/波次/阶段运行时状态
     BeachCampaignDataHandler.h     战役 Data 处理器别名
-    BeachSupplyData.h              蛛网/狂暴截止时间、提示消息与倍率规则
+    BeachSupplyData.h              蛛网/狂暴/消息 Timer 弱句柄与倍率规则
     BeachSupplyDataHandler.h       补给/Buff Data 处理器别名
     BeachTimerData.h               计时器：begin/end/current/暂停时间和无参查询
     BeachTimerDataHandler.h        计时器强拥有者；每帧更新、标记、统一销毁
@@ -152,7 +152,8 @@ OnDestroy()
   速度/空战速度/寿命由 `FBeachProjectileConfig` 读取。
 - `TBeachCampaignData`：本局基地生命、击杀数、当前波/总波数、活跃/剩余敌人数、
   下一波时间、阶段、空战标记、进行/结束/胜利状态。整局状态不持久化。
-- `TBeachSupplyData`：`WebUntil`、`FrenzyUntil`、`SupplyMessage`、消息截止时间
+- `TBeachSupplyData`：`WebTimer`、`FrenzyTimer`、`MessageTimer` 弱句柄、
+  `SupplyMessage` 文本与倍率规则；不再保存 float 截止时间。
   以及射速/伤害倍率、Buff 到期判断和消息过期清理。整局状态不持久化。
 
 以上运行期 Data 当前都没有持久化字段，`ToCacheData()` 返回空缓存；
@@ -292,7 +293,10 @@ MakeShared<TData>()
   Timer，`IsShotReady()` 不接收时间参数，Timer 到期由 Handler 销毁后炮台恢复可射击。
   蜘蛛蛛网冷却也改为 Timer 句柄：到期后 Handler 销毁 Timer，Logic 在下一次更新时
   发 `OnEnemyWebCastRequestedEvent`；Confirm/Defer 通过 TimerHandler 创建新的冷却/
-  重试 Timer。其余 Supply/Campaign/Logic 的旧 float 截止时间尚未迁移。
+- 重试 Timer。Supply 的蛛网、狂暴、提示消息也已迁移为 Timer 弱句柄：Logic 负责
+  创建/延长/替换/销毁，SupplyData 只保存弱句柄与消息文本，倍率判断不再接收 Now；
+  StatusWidget 通过 Timer 的 `GetRemainingTime().toString()` 显示中文剩余时间。
+  其余 Campaign/Logic 的旧 float 截止时间尚未迁移。
 
 ## 已完成与待办
 

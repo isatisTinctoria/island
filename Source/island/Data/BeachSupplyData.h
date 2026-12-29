@@ -3,92 +3,60 @@
 #include "CoreMinimal.h"
 #include "Config/BeachSupplyConfig.h"
 #include "Data/BeachData.h"
+#include "Data/BeachTimerData.h"
 
 DECLARE_MULTICAST_DELEGATE(FBeachSupplyChangedEvent);
 
 /**
- * In-level temporary supply/buff state. Inventory counts and save data remain
- * in UBeachTravelSession until the economy/resource modules are migrated.
+ * In-level supply/buff state. Durations are owned by TimerDataHandler; this
+ * object only stores non-owning timer handles and the transient message text.
+ * Inventory counts and saves remain in UBeachTravelSession.
  */
 class TBeachSupplyData final : public TBeachData<FBeachSupplyConfig>
 {
     using Base = TBeachData<FBeachSupplyConfig>;
 
 public:
-    float GetWebUntil() const { return webUntil; }
-    float GetFrenzyUntil() const { return frenzyUntil; }
+    TBeachDataHandle<const TBeachTimerData> GetWebTimer() const { return webTimer; }
+    TBeachDataHandle<const TBeachTimerData> GetFrenzyTimer() const { return frenzyTimer; }
+    TBeachDataHandle<const TBeachTimerData> GetMessageTimer() const { return messageTimer; }
+    bool IsWebActive() const { return webTimer.IsValid(); }
+    bool IsFrenzyActive() const { return frenzyTimer.IsValid(); }
+    bool HasMessage() const { return messageTimer.IsValid() && !supplyMessage.IsEmpty(); }
     const FString& GetSupplyMessage() const { return supplyMessage; }
-    float GetMessageUntil() const { return messageUntil; }
 
-    bool IsWebActive(float Now) const
+    float GetFireIntervalScale() const
     {
-        return Now < webUntil;
+        return (IsWebActive() ? config->WebFireIntervalMultiplier : 1.f)
+            * (IsFrenzyActive() ? config->FrenzyFireIntervalMultiplier : 1.f);
     }
 
-    bool IsFrenzyActive(float Now) const
+    float GetRoundDamageScale() const
     {
-        return Now < frenzyUntil;
+        return IsFrenzyActive() ? config->FrenzyDamageMultiplier : 1.f;
     }
 
-    float GetFireIntervalScale(float Now) const
+    void SetWebTimer(const TBeachDataHandle<const TBeachTimerData>& InTimer)
     {
-        return (IsWebActive(Now) ? config->WebFireIntervalMultiplier : 1.f)
-            * (IsFrenzyActive(Now) ? config->FrenzyFireIntervalMultiplier : 1.f);
-    }
-
-    float GetRoundDamageScale(float Now) const
-    {
-        return IsFrenzyActive(Now) ? config->FrenzyDamageMultiplier : 1.f;
-    }
-
-    void ApplyWeb(float Now)
-    {
-        webUntil = FMath::Max(webUntil, Now + config->WebDuration);
+        webTimer = InTimer;
         NotifyChanged();
     }
-
-    void ClearWeb()
+    void SetFrenzyTimer(const TBeachDataHandle<const TBeachTimerData>& InTimer)
     {
-        webUntil = 0.f;
+        frenzyTimer = InTimer;
         NotifyChanged();
     }
-
-    void StartFrenzy(float Now)
-    {
-        frenzyUntil = Now + config->FrenzyDuration;
-        NotifyChanged();
-    }
-
-    void SetMessage(const FString& Text, float Now)
+    void SetMessage(const FString& Text, const TBeachDataHandle<const TBeachTimerData>& InTimer)
     {
         supplyMessage = Text;
-        messageUntil = Now + config->MessageDuration;
+        messageTimer = InTimer;
         NotifyChanged();
     }
 
-    void ClearExpiredMessage(float Now)
-    {
-        if (Now > messageUntil && !supplyMessage.IsEmpty())
-        {
-            supplyMessage.Empty();
-            NotifyChanged();
-        }
-    }
+    float GetWineHeal() const { return config->WineHeal; }
+    float GetFrenzyDuration() const { return config->FrenzyDuration; }
 
-    float GetWineHeal() const
-    {
-        return config->WineHeal;
-    }
-
-    float GetFrenzyDuration() const
-    {
-        return config->FrenzyDuration;
-    }
-
-    void Initialize() override
-    {
-        Base::Initialize();
-    }
+    void Initialize() override { Base::Initialize(); }
 
     FBeachCacheData ToCacheData() override
     {
@@ -98,6 +66,9 @@ public:
 
     void OnDestroy() override
     {
+        webTimer.Reset();
+        frenzyTimer.Reset();
+        messageTimer.Reset();
         supplyMessage.Empty();
         Base::OnDestroy();
     }
@@ -107,16 +78,16 @@ protected:
     {
         Base::ReloadDataByConfig();
         check(config != nullptr);
-
-        webUntil = 0.f;
-        frenzyUntil = 0.f;
-        messageUntil = 0.f;
+        webTimer.Reset();
+        frenzyTimer.Reset();
+        messageTimer.Reset();
         supplyMessage.Empty();
     }
 
     void ReloadDataByData(const FBeachCacheData& InData) override
     {
         Base::ReloadDataByData(InData);
+        ReloadDataByConfig();
     }
 
     void UpdateValue() override
@@ -129,12 +100,11 @@ private:
         OnChangedEvent.Broadcast();
     }
 
-    float webUntil = 0.f;
-    float frenzyUntil = 0.f;
-    float messageUntil = 0.f;
+    TBeachDataHandle<const TBeachTimerData> webTimer;
+    TBeachDataHandle<const TBeachTimerData> frenzyTimer;
+    TBeachDataHandle<const TBeachTimerData> messageTimer;
     FString supplyMessage;
 
 public:
-    /** Buff/message state notification; listeners read current values from this Data. */
     mutable FBeachSupplyChangedEvent OnChangedEvent;
 };
