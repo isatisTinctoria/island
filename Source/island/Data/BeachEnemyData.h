@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Config/BeachEnemyConfig.h"
 #include "Data/BeachData.h"
+#include "Data/BeachTimerData.h"
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FBeachEnemyHealthChangedEvent, float OldHealth, float NewHealth);
 
@@ -46,33 +47,27 @@ public:
     }
 
     /** Logic-owned decision state for the spider's web-cast cooldown. */
-    float GetNextWebTime() const { return nextWebTime; }
+    bool HasActiveWebCooldown() const { return WebCooldownTimer.IsValid(); }
+    TBeachDataHandle<const TBeachTimerData> GetWebCooldownTimer() const { return WebCooldownTimer; }
     bool IsWebRequestPending() const { return bWebRequestPending; }
 
-    void InitializeWebCooldown(float Now, float InitialDelay)
+    void SetWebCooldownTimer(const TBeachDataHandle<const TBeachTimerData>& InTimer)
     {
-        nextWebTime = Now + FMath::Max(0.f, InitialDelay);
+        WebCooldownTimer = InTimer;
         bWebRequestPending = false;
     }
 
-    bool TryBeginWebRequest(float Now)
+    bool TryBeginWebRequest()
     {
-        if (bDead || bResolved || bWebRequestPending || Now < nextWebTime)
+        if (bDead || bResolved || bWebRequestPending || WebCooldownTimer.IsValid())
             return false;
         bWebRequestPending = true;
         return true;
     }
 
-    void ConfirmWebCast(float Now, float Interval)
+    void ClearPendingWebRequest()
     {
         bWebRequestPending = false;
-        nextWebTime = Now + FMath::Max(0.f, Interval);
-    }
-
-    void DeferWebCast(float Now, float RetryDelay)
-    {
-        bWebRequestPending = false;
-        nextWebTime = Now + FMath::Max(0.f, RetryDelay);
     }
 
     void Initialize() override
@@ -107,7 +102,7 @@ public:
         contactDamage = FMath::Max(0.f, InDamage);
         bDead = false;
         bResolved = false;
-        nextWebTime = 0.f;
+        WebCooldownTimer.Reset();
         bWebRequestPending = false;
     }
 
@@ -160,7 +155,7 @@ protected:
         contactDamage = FMath::Max(0.f, config->ContactDamage);
         bDead = false;
         bResolved = false;
-        nextWebTime = 0.f;
+        WebCooldownTimer.Reset();
         bWebRequestPending = false;
     }
 
@@ -183,7 +178,7 @@ private:
     float contactDamage = 0.f;
     bool bDead = false;
     bool bResolved = false;
-    float nextWebTime = 0.f;
+    TBeachDataHandle<const TBeachTimerData> WebCooldownTimer;
     bool bWebRequestPending = false;
 
 public:

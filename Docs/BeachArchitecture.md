@@ -144,7 +144,8 @@ OnDestroy()
 
 当前已迁移的具体 Data：
 
-- `TBeachEnemyData`：`hp/maxHp/runtimeSpeed/contactDamage/bDead/bResolved`。
+- `TBeachEnemyData`：`hp/maxHp/runtimeSpeed/contactDamage/bDead/bResolved`、
+  蛛网冷却 Timer 弱句柄与请求 Pending 状态。
 - `TBeachTurretData`：灵敏度、是否开镜、射击冷却 Timer 弱句柄；提供瞄准增量计算，组件
   旋转与相机 FOV 的应用仍由 `ABeachTurret` 完成。
 - `TBeachProjectileData`：本次伤害（可被倍率缩放）和 `bResolved`。正常
@@ -289,7 +290,9 @@ MakeShared<TData>()
   暂停期间不会继续普通战斗 Tick。
 - 炮台射击冷却 `nextShotTime` 已迁移为 Timer 句柄：`NotifyTurretShot` 创建
   Timer，`IsShotReady()` 不接收时间参数，Timer 到期由 Handler 销毁后炮台恢复可射击。
-  其余 Supply/Enemy/Campaign 的旧 float 截止时间尚未迁移为 Timer 句柄，后续逐项替换。
+  蜘蛛蛛网冷却也改为 Timer 句柄：到期后 Handler 销毁 Timer，Logic 在下一次更新时
+  发 `OnEnemyWebCastRequestedEvent`；Confirm/Defer 通过 TimerHandler 创建新的冷却/
+  重试 Timer。其余 Supply/Campaign/Logic 的旧 float 截止时间尚未迁移。
 
 ## 已完成与待办
 

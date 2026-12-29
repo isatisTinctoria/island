@@ -364,7 +364,11 @@ TBeachDataHandle<const TBeachEnemyData> UBeachLogicCluster::CreateEnemyData(EBea
             Data->config->ContactDamage * DamageScale);
         if (Kind == EBeachEnemyKind::Spider)
         {
-            Data->InitializeWebCooldown(CurrentTime, Data->config->WebInitialDelay);
+            if (TimerHandler.IsValid())
+            {
+                Data->SetWebCooldownTimer(TimerHandler->CreateTimer(
+                    FBeachDateTime::FromSeconds(Data->config->WebInitialDelay), false));
+            }
         }
     }
     return Created;
@@ -377,11 +381,18 @@ bool UBeachLogicCluster::ConfirmEnemyWebCast(const FGuid& EnemyGuid)
         return false;
     }
     const TSharedPtr<TBeachEnemyData> Data = EnemyHandler->FindMutableData(EnemyGuid);
-    if (!Data.IsValid() || !Data->IsWebRequestPending())
+    if (!Data.IsValid() || !Data->IsWebRequestPending() || !TimerHandler.IsValid())
     {
         return false;
     }
-    Data->ConfirmWebCast(CurrentTime, Data->config->WebInterval);
+    const TBeachDataHandle<TBeachTimerData> Cooldown = TimerHandler->CreateTimer(
+        FBeachDateTime::FromSeconds(Data->config->WebInterval), false);
+    if (!Cooldown.IsValid())
+    {
+        Data->ClearPendingWebRequest();
+        return false;
+    }
+    Data->SetWebCooldownTimer(Cooldown);
     return true;
 }
 
@@ -392,11 +403,18 @@ bool UBeachLogicCluster::DeferEnemyWebCast(const FGuid& EnemyGuid)
         return false;
     }
     const TSharedPtr<TBeachEnemyData> Data = EnemyHandler->FindMutableData(EnemyGuid);
-    if (!Data.IsValid() || !Data->IsWebRequestPending())
+    if (!Data.IsValid() || !Data->IsWebRequestPending() || !TimerHandler.IsValid())
     {
         return false;
     }
-    Data->DeferWebCast(CurrentTime, Data->config->WebRetryDelay);
+    const TBeachDataHandle<TBeachTimerData> Retry = TimerHandler->CreateTimer(
+        FBeachDateTime::FromSeconds(Data->config->WebRetryDelay), false);
+    if (!Retry.IsValid())
+    {
+        Data->ClearPendingWebRequest();
+        return false;
+    }
+    Data->SetWebCooldownTimer(Retry);
     return true;
 }
 
@@ -814,7 +832,7 @@ void UBeachLogicCluster::UpdateWaves(float Now)
                 continue;
             }
             const TSharedPtr<TBeachEnemyData> Enemy = EnemyHandler->FindMutableData(Pair.Key);
-            if (Enemy.IsValid() && Enemy->TryBeginWebRequest(Now))
+            if (Enemy.IsValid() && Enemy->TryBeginWebRequest())
             {
                 ReadyWebCasters.Add(Pair.Key);
             }

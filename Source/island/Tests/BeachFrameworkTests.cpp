@@ -388,18 +388,26 @@ bool FBeachEnemyDataResolutionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Scaled speed is applied"), FMath::IsNearlyEqual(Enemy->GetRuntimeSpeed(), 385.f));
     TestTrue(TEXT("Scaled damage is applied"), FMath::IsNearlyEqual(Enemy->GetContactDamage(), 19.f));
 
-    Enemy->InitializeWebCooldown(10.f, 2.7f);
-    TestTrue(TEXT("Web initial delay is stored in enemy data"), FMath::IsNearlyEqual(Enemy->GetNextWebTime(), 12.7f));
-    TestFalse(TEXT("Web request is rejected before cooldown"), Enemy->TryBeginWebRequest(12.f));
-    TestTrue(TEXT("Web request is allowed when ready"), Enemy->TryBeginWebRequest(13.f));
+    FBeachTimerConfig WebTimerConfig(BeachConfigIds::TimerRuntime);
+    TBeachTimerDataHandler WebTimers;
+    TestTrue(TEXT("Web cooldown timer handler initializes"), WebTimers.Initialize({&WebTimerConfig}));
+    FBeachFakeTimeProvider WebClock;
+    WebClock.Current = FBeachDateTime::FromMilliseconds(10000);
+    WebTimers.SetTimeProvider(&WebClock);
+    Enemy->SetWebCooldownTimer(WebTimers.CreateTimer(FBeachDateTime::FromSeconds(2.7f), false));
+    TestTrue(TEXT("Web cooldown timer is stored in enemy data"), Enemy->HasActiveWebCooldown());
+    TestFalse(TEXT("Web request is rejected while cooldown timer lives"), Enemy->TryBeginWebRequest());
+    WebTimers.Tick(3.f, false);
+    TestFalse(TEXT("Expired cooldown timer handle is released"), Enemy->HasActiveWebCooldown());
+    TestTrue(TEXT("Web request is allowed after timer expiry"), Enemy->TryBeginWebRequest());
     TestTrue(TEXT("Web request is marked pending"), Enemy->IsWebRequestPending());
-    TestFalse(TEXT("Duplicate web request is rejected while pending"), Enemy->TryBeginWebRequest(14.f));
-    Enemy->ConfirmWebCast(13.f, 3.5f);
+    TestFalse(TEXT("Duplicate web request is rejected while pending"), Enemy->TryBeginWebRequest());
+    Enemy->SetWebCooldownTimer(WebTimers.CreateTimer(FBeachDateTime::FromSeconds(3.5f), false));
     TestFalse(TEXT("Confirmed web cast clears pending state"), Enemy->IsWebRequestPending());
-    TestTrue(TEXT("Confirmed web cast schedules next cooldown"), FMath::IsNearlyEqual(Enemy->GetNextWebTime(), 16.5f));
-    TestTrue(TEXT("Web can request again after confirmed cooldown"), Enemy->TryBeginWebRequest(17.f));
-    Enemy->DeferWebCast(17.f, 0.1f);
-    TestTrue(TEXT("Declined web cast retries after short delay"), FMath::IsNearlyEqual(Enemy->GetNextWebTime(), 17.1f));
+    TestTrue(TEXT("Confirmed web cast schedules next cooldown timer"), Enemy->HasActiveWebCooldown());
+    WebTimers.Tick(3.6f, false);
+    TestTrue(TEXT("Web can request again after confirmed cooldown"), Enemy->TryBeginWebRequest());
+    Enemy->ClearPendingWebRequest();
     TestFalse(TEXT("Declined web cast clears pending state"), Enemy->IsWebRequestPending());
 
     Enemy->MarkResolved(false);
