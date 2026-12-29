@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Config/BeachTurretConfig.h"
 #include "Data/BeachData.h"
+#include "Data/BeachTimerData.h"
 
 DECLARE_MULTICAST_DELEGATE(FBeachTurretChangedEvent);
 
@@ -25,9 +26,14 @@ public:
         return bZoom;
     }
 
-    bool IsShotReady(float Now) const
+    bool IsShotReady() const
     {
-        return Now >= nextShotTime;
+        return !FireCooldownTimer.IsValid();
+    }
+
+    TBeachDataHandle<const TBeachTimerData> GetFireCooldownTimer() const
+    {
+        return FireCooldownTimer;
     }
 
     void SetSensitivity(float InSensitivity)
@@ -42,9 +48,9 @@ public:
         NotifyChanged();
     }
 
-    void NotifyShot(float Now, float IntervalScale)
+    void SetFireCooldownTimer(const TBeachDataHandle<const TBeachTimerData>& InTimer)
     {
-        nextShotTime = Now + config->FireInterval * FMath::Max(0.f, IntervalScale);
+        FireCooldownTimer = InTimer;
         NotifyChanged();
     }
 
@@ -79,6 +85,7 @@ public:
     void OnDestroy() override
     {
         bZoom = false;
+        FireCooldownTimer.Reset();
         Base::OnDestroy();
     }
 
@@ -89,7 +96,7 @@ protected:
         check(config != nullptr);
 
         sensitivity = config->DefaultSensitivity;
-        nextShotTime = 0.f;
+        FireCooldownTimer.Reset();
         bZoom = false;
     }
 
@@ -109,7 +116,7 @@ private:
     }
 
     float sensitivity = 0.f;
-    float nextShotTime = 0.f;
+    TBeachDataHandle<const TBeachTimerData> FireCooldownTimer;
     bool bZoom = false;
 
 public:

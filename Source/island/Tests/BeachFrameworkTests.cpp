@@ -540,10 +540,20 @@ bool FBeachCombatDataTest::RunTest(const FString& Parameters)
     TBeachDataHandle<TBeachTurretData> Turret = TurretHandler.CreateData(BeachConfigIds::TurretPlayer);
     TestTrue(TEXT("Turret data is created"), Turret.IsValid());
     TestTrue(TEXT("Default sensitivity comes from config"), FMath::IsNearlyEqual(Turret->GetSensitivity(), 0.55f));
-    TestTrue(TEXT("Initial shot is ready"), Turret->IsShotReady(0.f));
-    Turret->NotifyShot(10.f, 1.f);
-    TestFalse(TEXT("Shot cooldown blocks immediate fire"), Turret->IsShotReady(10.1f));
-    TestTrue(TEXT("Shot cooldown expires"), Turret->IsShotReady(10.2f));
+    TestTrue(TEXT("Initial shot is ready"), Turret->IsShotReady());
+    FBeachTimerConfig TimerConfig(BeachConfigIds::TimerRuntime);
+    FBeachFakeTimeProvider CooldownClock;
+    CooldownClock.Current = FBeachDateTime::FromMilliseconds(10000);
+    TBeachTimerDataHandler CooldownHandler;
+    TestTrue(TEXT("Cooldown timer handler initializes"), CooldownHandler.Initialize({&TimerConfig}));
+    CooldownHandler.SetTimeProvider(&CooldownClock);
+    const TBeachDataHandle<TBeachTimerData> Cooldown = CooldownHandler.CreateTimer(FBeachDateTime::FromSeconds(Turret->config->FireInterval), false);
+    Turret->SetFireCooldownTimer(Cooldown);
+    TestFalse(TEXT("Shot cooldown timer blocks fire"), Turret->IsShotReady());
+    CooldownHandler.Tick(0.1f, false);
+    TestFalse(TEXT("Cooldown still blocks before expiry"), Turret->IsShotReady());
+    CooldownHandler.Tick(0.1f, false);
+    TestTrue(TEXT("Cooldown timer expiry releases shot"), Turret->IsShotReady());
 
     Turret->SetSensitivity(0.9f);
     Turret->SetZoom(true);

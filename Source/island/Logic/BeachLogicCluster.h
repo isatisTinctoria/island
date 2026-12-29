@@ -92,7 +92,7 @@ public:
     TBeachDataHandle<const TBeachTurretData> RequestPlayerTurretData();
     bool SetTurretSensitivity(const TBeachDataHandle<const TBeachTurretData>& TurretData, float InSensitivity);
     bool SetTurretZoom(const TBeachDataHandle<const TBeachTurretData>& TurretData, bool bZoom);
-    bool NotifyTurretShot(const TBeachDataHandle<const TBeachTurretData>& TurretData, float Now, float IntervalScale);
+    bool NotifyTurretShot(const TBeachDataHandle<const TBeachTurretData>& TurretData, float IntervalScale);
 
     /** Creates one projectile Data object for a presentation shot. */
     TBeachDataHandle<const TBeachProjectileData> CreatePlayerProjectileData(float DamageScale);

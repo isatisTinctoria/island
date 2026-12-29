@@ -172,7 +172,7 @@ void ABeachTurret::ApplyAim(FVector2D MouseDelta)
     YawPivot->SetRelativeRotation(FRotator(0,Aim.X,0));
     PitchPivot->SetRelativeRotation(FRotator(Aim.Y,0,0));
 }
-bool ABeachTurret::CanFire() const { return ProjectileClass && data.IsValid() && data->IsShotReady(GetWorld()->GetTimeSeconds()) && (!Mode(this) || (Mode(this)->IsCombatActive() && !Mode(this)->IsFinished())); }
+bool ABeachTurret::CanFire() const { return ProjectileClass && data.IsValid() && data->IsShotReady() && (!Mode(this) || (Mode(this)->IsCombatActive() && !Mode(this)->IsFinished())); }
 bool ABeachTurret::TraceAim(FHitResult& Hit) const
 {
     const FVector Start=Camera->GetComponentLocation();
@@ -210,7 +210,7 @@ void ABeachTurret::SpawnRound(FVector AimPoint)
     auto* GM=Mode(this);
     UBeachLogicCluster* Logic=GM?GM->GetLogicCluster():nullptr;
     if (!Logic || !Logic->IsInitialized()) return;
-    if (!Logic->NotifyTurretShot(data,GetWorld()->GetTimeSeconds(),GM->FireIntervalScale())) return;
+    if (!Logic->NotifyTurretShot(data,GM->FireIntervalScale())) return;
     FHitResult AirHit;
     // Aimed air shots use the exact camera ray. A fast airborne target can
     // otherwise leave the muzzle-to-target path before the physical tracer arrives.

@@ -297,14 +297,24 @@ bool UBeachLogicCluster::SetTurretZoom(const TBeachDataHandle<const TBeachTurret
     return true;
 }
 
-bool UBeachLogicCluster::NotifyTurretShot(const TBeachDataHandle<const TBeachTurretData>& InTurretData, float Now, float IntervalScale)
+bool UBeachLogicCluster::NotifyTurretShot(const TBeachDataHandle<const TBeachTurretData>& InTurretData, float IntervalScale)
 {
     const TSharedPtr<TBeachTurretData> Data = FindMutableTurret(InTurretData);
     if (!Data.IsValid())
     {
         return false;
     }
-    Data->NotifyShot(Now, IntervalScale);
+    if (!TimerHandler.IsValid())
+    {
+        return false;
+    }
+    const float IntervalSeconds = FMath::Max(0.f, Data->config->FireInterval * FMath::Max(0.f, IntervalScale));
+    const TBeachDataHandle<TBeachTimerData> Cooldown = TimerHandler->CreateTimer(FBeachDateTime::FromSeconds(IntervalSeconds), false);
+    if (!Cooldown.IsValid())
+    {
+        return false;
+    }
+    Data->SetFireCooldownTimer(Cooldown);
     return true;
 }
 

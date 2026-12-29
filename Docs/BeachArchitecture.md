@@ -145,7 +145,7 @@ OnDestroy()
 当前已迁移的具体 Data：
 
 - `TBeachEnemyData`：`hp/maxHp/runtimeSpeed/contactDamage/bDead/bResolved`。
-- `TBeachTurretData`：灵敏度、冷却时间、是否开镜；提供瞄准增量计算，组件
+- `TBeachTurretData`：灵敏度、是否开镜、射击冷却 Timer 弱句柄；提供瞄准增量计算，组件
   旋转与相机 FOV 的应用仍由 `ABeachTurret` 完成。
 - `TBeachProjectileData`：本次伤害（可被倍率缩放）和 `bResolved`。正常
   速度/空战速度/寿命由 `FBeachProjectileConfig` 读取。
@@ -287,8 +287,9 @@ MakeShared<TData>()
 - `UBeachLogicCluster` 持有 Timer Handler，提供 `CreateTimer` 与
   `TickTimers(DeltaSeconds,bGamePaused)`。GameMode Tick 在暂停时也执行计时器更新；
   暂停期间不会继续普通战斗 Tick。
-- 当前已完成时间模块本体与测试；Supply/Turret/Enemy/Campaign 的旧 float 截止时间
-  尚未迁移为 Timer 句柄，将在后续阶段逐项替换。
+- 炮台射击冷却 `nextShotTime` 已迁移为 Timer 句柄：`NotifyTurretShot` 创建
+  Timer，`IsShotReady()` 不接收时间参数，Timer 到期由 Handler 销毁后炮台恢复可射击。
+  其余 Supply/Enemy/Campaign 的旧 float 截止时间尚未迁移为 Timer 句柄，后续逐项替换。
 
 ## 已完成与待办
 
