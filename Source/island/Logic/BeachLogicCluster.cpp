@@ -919,7 +919,14 @@ void UBeachLogicCluster::UpdateWaves()
         return;
     }
     const bool bReplacement = !RequeuedKinds.IsEmpty();
-    const EBeachEnemyKind Kind = bReplacement ? RequeuedKinds[0] : ChooseEnemyKind(*WaveConfig, WaveSpawnCursor);
+    EBeachEnemyKind Kind = bReplacement ? RequeuedKinds[0] : ChooseEnemyKind(*WaveConfig, WaveSpawnCursor);
+#if !UE_BUILD_SHIPPING
+    if (bForceNextSpawnSpiderForTest)
+    {
+        bForceNextSpawnSpiderForTest = false;
+        Kind = EBeachEnemyKind::Spider;
+    }
+#endif
     FBeachPendingEnemySpawn Request;
     Request.Kind = Kind;
     Request.HealthScale = WaveConfig->HealthMultiplier;

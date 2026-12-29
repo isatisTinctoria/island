@@ -816,6 +816,7 @@ void ABeachWebShot::Tick(float DeltaSeconds)
     const float Step=WebSpeed*DeltaSeconds;
     if (Delta.Size()<=Step+ImpactMargin)
     {
+        UE_LOG(LogTemp,Display,TEXT("WEB_SHOT_HIT"));
         Mode(this)->ApplyWebDebuff();
         Destroy();
         return;
@@ -873,6 +874,8 @@ void ABeachGameMode::BeginPlay()
     bWaveRecoveryTest=FParse::Param(FCommandLine::Get(),TEXT("BeachWaveRecoveryTest"));
     bAirZoneTest=FParse::Param(FCommandLine::Get(),TEXT("BeachAirZoneTest"));
     bMountCombatCheck=FParse::Param(FCommandLine::Get(),TEXT("BeachMountCombatCheck"));
+    bWebHitTest=FParse::Param(FCommandLine::Get(),TEXT("BeachWebHitTest"));
+    bTimerPauseTest=FParse::Param(FCommandLine::Get(),TEXT("BeachTimerPauseTest"));
     bMountPreview=FParse::Param(FCommandLine::Get(),TEXT("BeachMountPreview"));
     bDemo=FParse::Param(FCommandLine::Get(),TEXT("BeachDemo"));
     if (bDemo) if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance())) Session->LoadProfile(TEXT("_CampaignRegression_"));
@@ -1100,6 +1103,20 @@ void ABeachGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (LogicCluster) LogicCluster->TickTimers(DeltaSeconds,IsPausedByMenu());
+#if !UE_BUILD_SHIPPING
+    if (bTimerPauseTest && bTimerPauseStarted && !bTimerPauseResumed)
+    {
+        TimerPauseElapsed+=DeltaSeconds;
+        if (TimerPauseElapsed>=1.5f)
+        {
+            UE_LOG(LogTemp,Display,TEXT("TIMER_PAUSE_TEST elapsed=%.2f stopped_alive=%d running_alive=%d remaining=%.2f"),
+                TimerPauseElapsed,TimerPauseStopped.IsValid()?1:0,TimerPauseRunning.IsValid()?1:0,
+                TimerPauseStopped.Pin()?TimerPauseStopped.Pin()->GetRemainingTime().toDouble():0.0);
+            bTimerPauseResumed=true;
+            TogglePauseMenu();
+        }
+    }
+#endif
     if (IsPausedByMenu()) return;
 #if !UE_BUILD_SHIPPING
     if (bMountPreview) { TickMountPreview(); return; }
@@ -1107,6 +1124,23 @@ void ABeachGameMode::Tick(float DeltaSeconds)
     if (IsFinished()) return;
     if (!bIntroInitialized) InitializeIntro();
     if (!IsCombatActive()) return;
+#if !UE_BUILD_SHIPPING
+    if (bTimerPauseTest && !bTimerPauseStarted && LogicCluster)
+    {
+        TimerPauseStopped=LogicCluster->CreateTimer(FBeachDateTime::FromMilliseconds(1000),false);
+        TimerPauseRunning=LogicCluster->CreateTimer(FBeachDateTime::FromMilliseconds(500),true);
+        bTimerPauseStarted=true;
+        TogglePauseMenu();
+        return;
+    }
+#endif
+#if !UE_BUILD_SHIPPING
+    if (bWebHitTest && !bWebHitTestRequested && LogicCluster)
+    {
+        bWebHitTestRequested=true;
+        LogicCluster->ForceNextSpawnSpiderForTest();
+    }
+#endif
     WaveTick();
 #if !UE_BUILD_SHIPPING
     if (bDemo) TickDemo();
@@ -1363,6 +1397,7 @@ void ABeachGameMode::HandleEnemyWebCastRequestedEvent(FGuid EnemyGuid)
     if (Shot)
     {
         Shot->Initialize(Target,EnemyPresentationConfig.WebProjectileSpeed,EnemyPresentationConfig.WebImpactMargin,EnemyPresentationConfig.WebProjectileLifetime);
+        UE_LOG(LogTemp,Display,TEXT("WEB_SHOT_FIRED enemy=%s"),*EnemyGuid.ToString());
         LogicCluster->ConfirmEnemyWebCast(EnemyGuid);
     }
     else
@@ -1551,6 +1586,7 @@ void UBeachStatusWidget::Reload(UBeachLogicCluster* InLogic,const TBeachCampaign
         SupplyChangedHandle=SupplyData->OnChangedEvent.AddUObject(this,&UBeachStatusWidget::HandleSupplyChangedEvent);
         SupplyDestroyedHandle=SupplyData->OnDestroyedEvent.AddUObject(this,&UBeachStatusWidget::HandleSupplyDestroyedEvent);
     }
+    RebindTimerEvents();
     UpdateScore();
     UpdateIntegrity();
     UpdateSupplies();
@@ -1572,6 +1608,46 @@ void UBeachStatusWidget::UnbindStatusEvents()
     CampaignDestroyedHandle.Reset();
     SupplyChangedHandle.Reset();
     SupplyDestroyedHandle.Reset();
+    UnbindTimerEvents();
+}
+void UBeachStatusWidget::RebindTimerEvents()
+{
+    UnbindTimerEvents();
+    TArray<TSharedPtr<const TBeachTimerData>> ActiveTimers;
+    auto Collect=[&ActiveTimers](const TBeachDataHandle<const TBeachTimerData>& Handle)
+    {
+        if (const TSharedPtr<const TBeachTimerData> Timer=Handle.Pin())
+        {
+            ActiveTimers.AddUnique(Timer);
+        }
+    };
+    if (Campaign) Collect(Campaign->GetWaveTimer());
+    if (SupplyData)
+    {
+        Collect(SupplyData->GetWebTimer());
+        Collect(SupplyData->GetFrenzyTimer());
+        Collect(SupplyData->GetMessageTimer());
+    }
+    for (const TSharedPtr<const TBeachTimerData>& Timer : ActiveTimers)
+    {
+        FStatusTimerBinding Binding;
+        Binding.Timer=Timer;
+        Binding.TimeChangedHandle=Timer->OnTimeChangedEvent.AddUObject(this,&UBeachStatusWidget::HandleTimerTimeChangedEvent);
+        Binding.DestroyedHandle=Timer->OnDestroyedEvent.AddUObject(this,&UBeachStatusWidget::HandleTimerDestroyedEvent);
+        TimerBindings.Add(MoveTemp(Binding));
+    }
+}
+void UBeachStatusWidget::UnbindTimerEvents()
+{
+    for (const FStatusTimerBinding& Binding : TimerBindings)
+    {
+        if (const TSharedPtr<const TBeachTimerData> Timer=Binding.Timer.Pin())
+        {
+            if (Binding.TimeChangedHandle.IsValid()) Timer->OnTimeChangedEvent.Remove(Binding.TimeChangedHandle);
+            if (Binding.DestroyedHandle.IsValid()) Timer->OnDestroyedEvent.Remove(Binding.DestroyedHandle);
+        }
+    }
+    TimerBindings.Reset();
 }
 void UBeachStatusWidget::OnDestroy()
 {
@@ -1583,14 +1659,21 @@ void UBeachStatusWidget::OnDestroy()
 }
 void UBeachStatusWidget::HandleCampaignChangedEvent()
 {
+    RebindTimerEvents();
     UpdateScore();
     UpdateIntegrity();
     UpdateSupplies();
     UpdateResult();
 }
 void UBeachStatusWidget::HandleCampaignDestroyedEvent() { OnDestroy(); }
-void UBeachStatusWidget::HandleSupplyChangedEvent() { UpdateSupplies(); }
+void UBeachStatusWidget::HandleSupplyChangedEvent() { RebindTimerEvents(); UpdateSupplies(); }
 void UBeachStatusWidget::HandleSupplyDestroyedEvent() { OnDestroy(); }
+void UBeachStatusWidget::HandleTimerTimeChangedEvent()
+{
+    UpdateScore();
+    UpdateBattleStatus();
+}
+void UBeachStatusWidget::HandleTimerDestroyedEvent() { HandleTimerTimeChangedEvent(); }
 void UBeachStatusWidget::NativeConstruct()
 {
     Super::NativeConstruct();
@@ -1602,7 +1685,7 @@ void UBeachStatusWidget::NativeTick(const FGeometry& Geometry, float DeltaSecond
 {
     Super::NativeTick(Geometry,DeltaSeconds);
     RefreshStatus();
-    UpdateSupplies();
+    UpdateProfileLabels();
 }
 void UBeachStatusWidget::UpdateScore()
 {
@@ -1637,6 +1720,11 @@ void UBeachStatusWidget::UpdateIntegrity()
 }
 void UBeachStatusWidget::UpdateSupplies()
 {
+    UpdateProfileLabels();
+    UpdateBattleStatus();
+}
+void UBeachStatusWidget::UpdateProfileLabels()
+{
     auto* GM=Mode(this);
     auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
     if (!GM || !Session || !Session->Profile) return;
@@ -1646,6 +1734,9 @@ void UBeachStatusWidget::UpdateSupplies()
     for (int32 I=0;I<4;++I)
         if (auto* Qty=Cast<UTextBlock>(GetWidgetFromName(*FString::Printf(TEXT("SupplyCount%d"),I))))
             Qty->SetText(FText::FromString(FString::Printf(TEXT("%d"),Profile->Supplies[I])));
+}
+void UBeachStatusWidget::UpdateBattleStatus()
+{
     FString Buffs;
     const FString Message=SupplyData&&SupplyData->HasMessage()?SupplyData->GetSupplyMessage():FString();
     if (SupplyData && SupplyData->IsWebActive())

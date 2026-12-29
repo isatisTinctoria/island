@@ -107,6 +107,10 @@ public:
     int32 ApplyAreaSkillTargets(EBeachSupply Supply, const TArray<FGuid>& TargetGuids);
     TBeachDataHandle<const TBeachTimerData> CreateTimer(const FBeachDateTime& TotalDuration, bool bContinueDuringPause = false);
     void TickTimers(float DeltaSeconds, bool bGamePaused);
+#if !UE_BUILD_SHIPPING
+    /** Runtime verification hook: force the next normal spawn request to be a Spider once. */
+    void ForceNextSpawnSpiderForTest() { bForceNextSpawnSpiderForTest = true; }
+#endif
     /** Presentation confirms the spider found a target and spawned its webshot, or declines this attempt. */
     bool ConfirmEnemyWebCast(const FGuid& EnemyGuid);
     bool DeferEnemyWebCast(const FGuid& EnemyGuid);
@@ -154,6 +158,9 @@ private:
     void ClearSpawnTimer();
     void ScheduleSpawnTimer(const FBeachDateTime& Duration);
     void ScheduleSpawnTimer(float Seconds);
+#if !UE_BUILD_SHIPPING
+    bool bForceNextSpawnSpiderForTest = false;
+#endif
     bool bInitialized = false;
 
 public:

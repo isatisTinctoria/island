@@ -332,35 +332,42 @@ MakeShared<TData>()
   `XxxEvent`，Handlers 在空 Data 时才允许反初始化。
 - 刷怪、范围技能、阶段/结局表现请求已改由 Logic 事件驱动表现层；出生点、
   地面探测和卡死传送实现已回到 GameMode，Logic 不再使用 World/Actor/Niagara 查询。
+- 时间模块落地：`FBeachDateTime`、启动锚定 `FBeachSessionClock`、TimerData 与
+  TimerDataHandler；炮台冷却、蛛网冷却、Supply Buff/消息、下一波倒计时、刷怪间隔
+  均迁为 Timer 弱句柄；Config 时长统一为 `FBeachDateTime`。
+- `TBeachTimerData` 每次更新时间广播 `OnTimeChangedEvent`，到期由 Handler 统一销毁
+  并广播 `OnDestroyedEvent`。StatusWidget 订阅当前 Campaign/Supply 关联的 Timer
+  时间变化、消亡事件，Supply/Campaign 变更时重绑句柄；分数、倒计时、Buff/消息
+  均事件驱动刷新，不再在 `NativeTick` 轮询这些局内数据。
+- `NativeTick` 只保留蓝图表演刷新 `RefreshStatus()` 与旧 Profile 的金币/补给数量
+  标签刷新；旧 Profile 读取按决定保持原实现，不改局外资源语义。
 
-待办：
+待后续讨论（本轮明确不改）：
 
 - 玩家存档与资源模块保持旧实现；Logic 仍直接调用旧 `UBeachTravelSession`
-  的 Consume/RecordKill/AwardNoodles，需要决定用接口端口还是领域事件适配后再迁移。
-- 全局放置/碰撞/回收规则与每波布局、Supply 技能瞄准/范围参数已移到
-  `Presentation/` 配置；GameMode 持有并使用这些表现参数。
-- StatusWidget、IntroWidget、RadarWidget 都已有 Initialize/Reload/OnDestroy
-  入口；剩余的是倒计时/Buff 剩余时间等时间型 UI 刷新、旧 Profile 读取的事件化，
-  以及 UI 完整事件化/视觉重构的后续设计。
-- HUD/Widget 完整事件化与视觉重构另行讨论。
-- 继续迁移经济（商店/背包数量/资源）与序章，再处理 UI 重构；最后统一处理
-  蓝图资产中的旧命名。
+  的 Consume/RecordKill/AwardNoodles；商店/背包/金币/存档读取均属于局外资源，
+  留待后续决定接口端口或领域事件适配。
+- HUD/Widget 视觉重构与 Canvas fallback 的即时绘制另行讨论；Intro/Radar 的 Tick
+  用于导演/世界实时表现查询，不属于战斗数据轮询。
+- 经济、背包数量、资源与序章迁移，以及蓝图资产旧命名统一，留待后续。
 
 ## 验证命令与结果
 
 - 构建：`Build.bat islandEditor Win64 Development -Project=... -WaitMutex -FromMsBuild -NoHotReloadFromIDE -NoLiveCoding`。
 - 自动化：`UnrealEditor-Cmd.exe island.uproject -unattended -nullrhi -NoLoadStartupPackages -ExecCmds="Automation RunTests Beach.Framework" -testexit="Automation Test Queue Empty"`。
-- 当前框架测试 8 项：CacheData、CampaignData、CombatData、DataLifecycle、
-  EnemyDataEvent、EnemyDataResolution、StorageManager、SupplyData。
-- 关卡逻辑与 SupplyData 迁移后 8 项自动化测试全部通过；`-BeachDemo` 全战役冒烟再次跑通
-  `victory=1 kills=83 health=100`，五类敌人均被击杀，10 波推进、阶段切换、
-  空战回血、通关结局均正常，无运行时错误。
-- `-BeachCampaignUITest` 真实补给路径执行了暂停/恢复、蛛网、米酒、火鸡面
-  和喷火，日志产生 3 次 `CAMPAIGN_SUPPLY used` 且无错误；UI 代码未改动。
-- 局内数值配置化收尾后再次验证：8 项测试全部通过；`-BeachDemo` 的 10 个波次
-  按配置生成 83 个敌人，类型计数为 Soldier=23、Runner=10、Ant=17、Spider=13、
-  Dragonfly=20，最终 `victory=1 kills=83 health=100`；空战倍率日志为
-  100/300/15、115/340/17、135/385/19，与旧难度表一致。
-- 架构阶段一/二以及刷怪、范围技能、阶段事件化后再次验证：8 项测试全部通过；
-  `-BeachDemo` 仍为 83 击杀/100 生命/五类数量 23/10/17/13/20，`DEFENCE_SPAWN`
-  共 83 次，无错误；`-BeachCampaignUITest` 补给 3 次使用通过，无错误。
+- 当前框架测试 10 项：CacheData、CampaignData、CombatData、DataLifecycle、
+  DateTime、EnemyDataEvent、EnemyDataResolution、StorageManager、SupplyData、
+  TimerData。
+- 时间模块与 UI 事件化后的最终验证：编译成功；10 项自动化全部通过。
+  `TimerData` 覆盖创建/延长/暂停继续与冻结/原始时间/墙钟时间/时间变化事件/
+  到期统一销毁与消亡事件；`DateTime` 覆盖毫秒边界、跨月跨年、转换/运算符/中文显示。
+- 最终 `-BeachDemo` 全战役通过：`victory=1 kills=83 health=100`、
+  `CAMPAIGN_NOODLES_RECOVERED`、`spawns=83`、0 运行错误。
+- `-BeachCampaignUITest -BeachWebHitTest` 运行通过：强制首个刷怪为 Spider 后日志
+  依次出现 `DEFENCE_SPAWN kind=3`、`WEB_SHOT_FIRED`、`WEB_SHOT_HIT`、`CAMPAIGN_WEB`；
+  同时验证暂停/恢复、3 次 `CAMPAIGN_SUPPLY used`、0 错误。这覆盖真实蛛网弹创建、
+  飞行命中、Supply Web Timer 创建与 UI 事件重绑链路。
+- `-BeachCampaignUITest -BeachTimerPauseTest` 运行通过：暂停 1.50 秒后
+  `TIMER_PAUSE_TEST elapsed=1.50 stopped_alive=1 running_alive=0 remaining=1.00`，
+  即冻结类 Timer 仍存活且剩余时间保持 1.00 秒，继续类 Timer 在暂停期间到期并被销毁；
+  另有 3 次补给与暂停/恢复成功，0 错误。

@@ -287,6 +287,14 @@ private:
     bool bWaveRecoveryTest = false;
     bool bDisplacedTestAnt = false;
     bool bLostTestAnt = false;
+    bool bWebHitTest = false;
+    bool bWebHitTestRequested = false;
+    bool bTimerPauseTest = false;
+    bool bTimerPauseStarted = false;
+    bool bTimerPauseResumed = false;
+    float TimerPauseElapsed = 0.f;
+    TBeachDataHandle<const TBeachTimerData> TimerPauseStopped;
+    TBeachDataHandle<const TBeachTimerData> TimerPauseRunning;
     TWeakObjectPtr<ABeachEnemy> RecoveryTestAnt;
     TWeakObjectPtr<ABeachEnemy> CrashObservation;
     float CrashObservedAt=0;
@@ -327,6 +335,19 @@ private:
     void HandleSupplyChangedEvent();
     void HandleSupplyDestroyedEvent();
     void UnbindStatusEvents();
+    void RebindTimerEvents();
+    void UnbindTimerEvents();
+    void HandleTimerTimeChangedEvent();
+    void HandleTimerDestroyedEvent();
+    void UpdateBattleStatus();
+    void UpdateProfileLabels();
+    struct FStatusTimerBinding
+    {
+        TWeakPtr<const TBeachTimerData> Timer;
+        FDelegateHandle TimeChangedHandle;
+        FDelegateHandle DestroyedHandle;
+    };
+    TArray<FStatusTimerBinding> TimerBindings;
     UBeachLogicCluster* Logic=nullptr;
     const TBeachCampaignData* Campaign=nullptr;
     const TBeachSupplyData* SupplyData=nullptr;
