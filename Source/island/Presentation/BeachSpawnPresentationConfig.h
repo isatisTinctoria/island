@@ -2,6 +2,36 @@
 
 #include "CoreMinimal.h"
 
+struct FBeachWavePresentationConfig
+{
+    FBeachWavePresentationConfig(float InSpawnDistance, float InHeightOffset, float InHeightSpread, float InLaneScale)
+        : SpawnDistance(InSpawnDistance)
+        , HeightOffset(InHeightOffset)
+        , HeightSpread(InHeightSpread)
+        , LaneScale(InLaneScale)
+    {
+    }
+
+    const float SpawnDistance;
+    const float HeightOffset;
+    const float HeightSpread;
+    const float LaneScale;
+};
+
+struct FBeachStagePresentationConfig
+{
+    FBeachStagePresentationConfig(int32 InStage, TArray<FBeachWavePresentationConfig> InGroundWaves, TArray<FBeachWavePresentationConfig> InAirWaves)
+        : Stage(InStage)
+        , GroundWaves(MoveTemp(InGroundWaves))
+        , AirWaves(MoveTemp(InAirWaves))
+    {
+    }
+
+    const int32 Stage;
+    const TArray<FBeachWavePresentationConfig> GroundWaves;
+    const TArray<FBeachWavePresentationConfig> AirWaves;
+};
+
 /**
  * Presentation-owned spawn placement, collision clearance and stuck-recovery tuning.
  * Logic decides when/what to spawn; presentation turns that into a world transform.
@@ -36,7 +66,8 @@ struct FBeachSpawnPresentationConfig
         int32 InAirHeightPatternSize,
         TArray<float> InLaneOffsets,
         TArray<float> InSearchDistanceOffsets,
-        TArray<float> InSearchLateralOffsets)
+        TArray<float> InSearchLateralOffsets,
+        TArray<FBeachStagePresentationConfig> InStages)
         : FallbackGroundDistance(InFallbackGroundDistance)
         , SpawnRetryDelay(InSpawnRetryDelay)
         , MountedLaneScale(InMountedLaneScale)
@@ -65,10 +96,27 @@ struct FBeachSpawnPresentationConfig
         , LaneOffsets(MoveTemp(InLaneOffsets))
         , SearchDistanceOffsets(MoveTemp(InSearchDistanceOffsets))
         , SearchLateralOffsets(MoveTemp(InSearchLateralOffsets))
+        , Stages(MoveTemp(InStages))
     {
     }
 
     static FBeachSpawnPresentationConfig CreateDefault();
+
+    const FBeachStagePresentationConfig* GetStage(int32 StageNumber) const
+    {
+        return Stages.IsValidIndex(StageNumber - 1) ? &Stages[StageNumber - 1] : nullptr;
+    }
+
+    const FBeachWavePresentationConfig* GetWaveLayout(int32 StageNumber, bool bAir, int32 WaveNumber) const
+    {
+        const FBeachStagePresentationConfig* StageConfig = GetStage(StageNumber);
+        if (!StageConfig)
+        {
+            return nullptr;
+        }
+        const TArray<FBeachWavePresentationConfig>& Waves = bAir ? StageConfig->AirWaves : StageConfig->GroundWaves;
+        return Waves.IsValidIndex(WaveNumber - 1) ? &Waves[WaveNumber - 1] : nullptr;
+    }
 
     const float FallbackGroundDistance;
     const float SpawnRetryDelay;
@@ -98,4 +146,5 @@ struct FBeachSpawnPresentationConfig
     const TArray<float> LaneOffsets;
     const TArray<float> SearchDistanceOffsets;
     const TArray<float> SearchLateralOffsets;
+    const TArray<FBeachStagePresentationConfig> Stages;
 };

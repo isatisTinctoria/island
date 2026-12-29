@@ -14,6 +14,7 @@
 #include "Data/BeachProjectileData.h"
 #include "Data/BeachTurretData.h"
 #include "Presentation/BeachSpawnPresentationConfig.h"
+#include "Presentation/BeachSupplyPresentationConfig.h"
 #include "BeachDefense.generated.h"
 
 class UCameraComponent;
@@ -204,16 +205,11 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) TSubclassOf<ABeachEnemy> EnemyClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) TMap<EBeachEnemyKind,TSubclassOf<ABeachEnemy>> EnemyVariants;
     FBeachSpawnPresentationConfig SpawnPresentationConfig = FBeachSpawnPresentationConfig::CreateDefault();
+    FBeachSupplyPresentationConfig SupplyPresentationConfig;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<UBeachPauseWidget> PauseWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class UBeachStatusWidget> StatusWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class ABeachIntroDirector> IntroDirectorClass;
     UPROPERTY(BlueprintReadOnly) bool bPausedByMenu = false;
-    // Temporary read-only mirrors for the existing UMG polling code. The
-    // authoritative buff/message state lives in TBeachSupplyData until the UI
-    // refactor replaces these reads.
-    UPROPERTY(BlueprintReadOnly) float WebUntil = 0;
-    UPROPERTY(BlueprintReadOnly) float FrenzyUntil = 0;
-    UPROPERTY(BlueprintReadOnly) FString SupplyMessage;
     bool IsCombatActive() const;
     bool IsAirCombat() const;
     bool IsFinished() const;
@@ -262,7 +258,6 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UBeachLogicCluster> LogicCluster;
     UPROPERTY() TObjectPtr<UBeachPauseWidget> PauseWidget;
-    void SyncSupplyMirrors();
     void ApplyCombatStartPresentation();
     void HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyKind Kind);
     void HandleAreaSkillRequestedEvent(EBeachSupply Supply);

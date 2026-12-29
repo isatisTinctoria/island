@@ -63,10 +63,6 @@ TUniquePtr<FBeachCampaignConfig> FBeachCampaignConfig::CreateDefaultConfig(const
     };
     auto Wave = [](
         float Interval,
-        float Distance,
-        float HeightOffset,
-        float HeightSpread,
-        float LaneScale,
         float HealthScale,
         float SpeedScale,
         float DamageScale,
@@ -74,10 +70,6 @@ TUniquePtr<FBeachCampaignConfig> FBeachCampaignConfig::CreateDefaultConfig(const
     {
         return FBeachWaveConfig(
             Interval,
-            Distance,
-            HeightOffset,
-            HeightSpread,
-            LaneScale,
             HealthScale,
             SpeedScale,
             DamageScale,
@@ -85,40 +77,40 @@ TUniquePtr<FBeachCampaignConfig> FBeachCampaignConfig::CreateDefaultConfig(const
     };
 
     TArray<FBeachWaveConfig> Stage1Ground;
-    Stage1Ground.Add(Wave(1.52f, 2200.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, {Group(Soldier, 6)}));
-    Stage1Ground.Add(Wave(1.42f, 2200.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, {
+    Stage1Ground.Add(Wave(1.52f, 1.f, 1.f, 1.f, {Group(Soldier, 6)}));
+    Stage1Ground.Add(Wave(1.42f, 1.f, 1.f, 1.f, {
         Group(Soldier, 1), Group(Runner, 1), Group(Soldier, 2), Group(Runner, 1), Group(Soldier, 2)
     }));
 
     TArray<FBeachWaveConfig> Stage2Ground;
-    Stage2Ground.Add(Wave(1.39f, 2200.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, {
+    Stage2Ground.Add(Wave(1.39f, 1.f, 1.f, 1.f, {
         Group(Runner, 1), Group(Ant, 1), Group(Soldier, 2), Group(Ant, 1), Group(Soldier, 1), Group(Runner, 1), Group(Ant, 1)
     }));
-    Stage2Ground.Add(Wave(1.29f, 2200.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, {
+    Stage2Ground.Add(Wave(1.29f, 1.f, 1.f, 1.f, {
         Group(Soldier, 1), Group(Spider, 1), Group(Ant, 1), Group(Soldier, 1), Group(Runner, 1),
         Group(Ant, 1), Group(Soldier, 1), Group(Spider, 1), Group(Ant, 1)
     }));
 
     TArray<FBeachWaveConfig> Stage3Ground;
-    Stage3Ground.Add(Wave(1.26f, 2200.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, {
+    Stage3Ground.Add(Wave(1.26f, 1.f, 1.f, 1.f, {
         Group(Ant, 1), Group(Soldier, 1), Group(Spider, 1), Group(Ant, 1), Group(Runner, 1),
         Group(Spider, 1), Group(Ant, 1), Group(Soldier, 1), Group(Spider, 1), Group(Ant, 1)
     }));
-    Stage3Ground.Add(Wave(1.16f, 2200.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, {
+    Stage3Ground.Add(Wave(1.16f, 1.f, 1.f, 1.f, {
         Group(Runner, 1), Group(Spider, 1), Group(Ant, 1), Group(Soldier, 1), Group(Spider, 1),
         Group(Ant, 1), Group(Runner, 1), Group(Spider, 1), Group(Ant, 1), Group(Soldier, 1), Group(Spider, 1)
     }));
-    Stage3Ground.Add(Wave(1.06f, 2200.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, {
+    Stage3Ground.Add(Wave(1.06f, 1.f, 1.f, 1.f, {
         Group(Ant, 1), Group(Runner, 1), Group(Spider, 1), Group(Ant, 1), Group(Soldier, 1), Group(Spider, 1),
         Group(Ant, 1), Group(Runner, 1), Group(Spider, 1), Group(Ant, 1), Group(Soldier, 1), Group(Spider, 1)
     }));
 
     TArray<FBeachWaveConfig> Stage1Air;
-    Stage1Air.Add(Wave(2.15f, 3200.f, 200.f, 130.f, 1.35f, 1.f, 1.f, 1.f, {Group(Dragonfly, 6)}));
+    Stage1Air.Add(Wave(2.15f, 1.f, 1.f, 1.f, {Group(Dragonfly, 6)}));
 
     TArray<FBeachWaveConfig> Stage2Air;
-    Stage2Air.Add(Wave(1.85f, 3200.f, 200.f, 175.f, 1.55f, 1.15f, 34.f / 30.f, 17.f / 15.f, {Group(Dragonfly, 6)}));
-    Stage2Air.Add(Wave(1.45f, 3100.f, 200.f, 220.f, 1.9f, 1.35f, 77.f / 60.f, 19.f / 15.f, {Group(Dragonfly, 8)}));
+    Stage2Air.Add(Wave(1.85f, 1.15f, 34.f / 30.f, 17.f / 15.f, {Group(Dragonfly, 6)}));
+    Stage2Air.Add(Wave(1.45f, 1.35f, 77.f / 60.f, 19.f / 15.f, {Group(Dragonfly, 8)}));
 
     TArray<FBeachStageConfig> Stages;
     Stages.Emplace(1, MoveTemp(Stage1Ground), MoveTemp(Stage1Air));

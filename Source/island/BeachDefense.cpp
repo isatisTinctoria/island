@@ -1073,13 +1073,6 @@ void ABeachGameMode::ReturnToMenu()
     UGameplayStatics::SetGamePaused(this,false);
     UGameplayStatics::OpenLevel(this,FName(*UGameplayStatics::GetCurrentLevelName(this,true)));
 }
-void ABeachGameMode::SyncSupplyMirrors()
-{
-    const TBeachSupplyData* Supply=LogicCluster?LogicCluster->GetSupplyData():nullptr;
-    WebUntil=Supply?Supply->GetWebUntil():0.f;
-    FrenzyUntil=Supply?Supply->GetFrenzyUntil():0.f;
-    SupplyMessage=Supply?Supply->GetSupplyMessage():FString();
-}
 float ABeachGameMode::FireIntervalScale() const
 {
     return LogicCluster?LogicCluster->GetFireIntervalScale(GetWorld()->GetTimeSeconds()):1.f;
@@ -1090,7 +1083,6 @@ void ABeachGameMode::ApplyWebDebuff()
     if (LogicCluster)
     {
         LogicCluster->ApplyWebDebuff(GetWorld()->GetTimeSeconds());
-        SyncSupplyMirrors();
     }
 }
 void ABeachGameMode::UseSupply(EBeachSupply Supply)
@@ -1098,7 +1090,6 @@ void ABeachGameMode::UseSupply(EBeachSupply Supply)
     if (LogicCluster && !bPausedByMenu)
     {
         LogicCluster->UseSupply(Supply,GetWorld()->GetTimeSeconds());
-        SyncSupplyMirrors();
     }
 }
 void ABeachGameMode::RestartDefence()
@@ -1118,7 +1109,6 @@ void ABeachGameMode::Tick(float DeltaSeconds)
     if (LogicCluster)
     {
         LogicCluster->TickSupplyState(GetWorld()->GetTimeSeconds());
-        SyncSupplyMirrors();
     }
     WaveTick();
 #if !UE_BUILD_SHIPPING
@@ -1272,7 +1262,10 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
     APawn* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
     const TBeachCampaignData* Campaign=LogicCluster->GetCampaignData();
     const FBeachWaveConfig* WaveConfig=Campaign?Campaign->GetWaveConfig():nullptr;
-    if (!Pawn || !Campaign || !Campaign->config || !WaveConfig)
+    const FBeachWavePresentationConfig* WaveLayout=(Campaign && SpawnPresentationConfig.GetStage(Campaign->GetStage()))
+        ? SpawnPresentationConfig.GetWaveLayout(Campaign->GetStage(),Campaign->IsAirCombat(),Campaign->GetWave())
+        : nullptr;
+    if (!Pawn || !Campaign || !Campaign->config || !WaveConfig || !WaveLayout)
     {
         LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay);
         return;
@@ -1285,14 +1278,14 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
     if (Rules.LaneOffsets.IsEmpty()) { LogicCluster->RejectEnemySpawnRequest(RequestId,RetryDelay); return; }
     const float LaneOffset=Rules.LaneOffsets[PresentationSpawnIndex%Rules.LaneOffsets.Num()];
     const float GroundLaneScale=Mounted?Rules.MountedLaneScale:1.f;
-    const float LaneScale=WaveConfig->LaneScale*(bAirCombat?1.f:GroundLaneScale);
+    const float LaneScale=WaveLayout->LaneScale*(bAirCombat?1.f:GroundLaneScale);
     const float Lateral=LaneOffset*LaneScale;
-    FVector Spawn=Pawn->GetActorLocation()+Pawn->GetActorForwardVector()*WaveConfig->SpawnDistance+Pawn->GetActorRightVector()*Lateral;
+    FVector Spawn=Pawn->GetActorLocation()+Pawn->GetActorForwardVector()*WaveLayout->SpawnDistance+Pawn->GetActorRightVector()*Lateral;
     if (bAirCombat)
     {
-        Spawn.Z+=WaveConfig->HeightOffset+((PresentationSpawnIndex%FMath::Max(1,Rules.AirHeightPatternSize))-1)*WaveConfig->HeightSpread;
+        Spawn.Z+=WaveLayout->HeightOffset+((PresentationSpawnIndex%FMath::Max(1,Rules.AirHeightPatternSize))-1)*WaveLayout->HeightSpread;
     }
-    else if (!FindGroundSpawn(Pawn,WaveConfig->SpawnDistance,Lateral,Radius,HalfHeight,nullptr,Spawn))
+    else if (!FindGroundSpawn(Pawn,WaveLayout->SpawnDistance,Lateral,Radius,HalfHeight,nullptr,Spawn))
     {
         if (!FindGroundSpawn(Pawn,Rules.FallbackGroundDistance,Lateral,Radius,HalfHeight,nullptr,Spawn))
         {
@@ -1346,9 +1339,7 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
 void ABeachGameMode::HandleAreaSkillRequestedEvent(EBeachSupply Supply)
 {
     if (!LogicCluster) return;
-    const TBeachSupplyData* SupplyData=LogicCluster->GetSupplyData();
-    if (!SupplyData || !SupplyData->config) return;
-    const FBeachSupplyConfig* SupplyConfig=SupplyData->config;
+    const FBeachSupplyPresentationConfig& SupplyConfig=SupplyPresentationConfig;
     auto* Turret=Cast<ABeachTurret>(UGameplayStatics::GetPlayerPawn(this,0));
     if (!Turret) return;
     TArray<FGuid> Targets;
@@ -1356,11 +1347,11 @@ void ABeachGameMode::HandleAreaSkillRequestedEvent(EBeachSupply Supply)
     {
         FVector Center=Turret->CalculateAimPoint();
         FVector Offset=Center-Turret->GetActorLocation();
-        if (Offset.Size2D()>SupplyConfig->FirestormAimMaxDistance || Offset.Size2D()<SupplyConfig->FirestormAimMinDistance)
-            Center=Turret->GetActorLocation()+Turret->YawPivot->GetForwardVector()*SupplyConfig->FirestormFallbackAimDistance;
+        if (Offset.Size2D()>SupplyConfig.FirestormAimMaxDistance || Offset.Size2D()<SupplyConfig.FirestormAimMinDistance)
+            Center=Turret->GetActorLocation()+Turret->YawPivot->GetForwardVector()*SupplyConfig.FirestormFallbackAimDistance;
         FHitResult Ground;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(FirestormGround),true,Turret);
-        if (GetWorld()->LineTraceSingleByChannel(Ground,Center+FVector(0,0,SupplyConfig->FirestormGroundProbeUp),Center-FVector(0,0,SupplyConfig->FirestormGroundProbeDown),ECC_Visibility,Query))
+        if (GetWorld()->LineTraceSingleByChannel(Ground,Center+FVector(0,0,SupplyConfig.FirestormGroundProbeUp),Center-FVector(0,0,SupplyConfig.FirestormGroundProbeDown),ECC_Visibility,Query))
             Center=Ground.ImpactPoint;
         if (auto* System=Asset<UNiagaraSystem>(TEXT("/Game/Vefects/Free_Fire/Shared/Particles/NS_Fire_Floor_02.NS_Fire_Floor_02")))
         {
@@ -1376,14 +1367,14 @@ void ABeachGameMode::HandleAreaSkillRequestedEvent(EBeachSupply Supply)
             }
         }
         for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
-            if (It->data.IsValid() && It->data->GetHp()>0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(),Center)<SupplyConfig->FirestormTargetRadius)
+            if (It->data.IsValid() && It->data->GetHp()>0 && !It->IsAirborne() && FVector::Dist2D(It->GetActorLocation(),Center)<SupplyConfig.FirestormTargetRadius)
                 Targets.Add(It->GetDataGuid());
     }
     else if (Supply==EBeachSupply::Birds)
     {
         TArray<ABeachEnemy*> TargetActors;
         for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
-            if (It->data.IsValid() && It->data->GetHp()>0 && It->IsAirborne() && FVector::Dist(It->GetActorLocation(),Turret->GetActorLocation())<SupplyConfig->BirdStrikeSearchRadius)
+            if (It->data.IsValid() && It->data->GetHp()>0 && It->IsAirborne() && FVector::Dist(It->GetActorLocation(),Turret->GetActorLocation())<SupplyConfig.BirdStrikeSearchRadius)
                 TargetActors.Add(*It);
         for (ABeachEnemy* Target:TargetActors)
         {
@@ -1621,12 +1612,13 @@ void UBeachStatusWidget::UpdateSupplies()
     for (int32 I=0;I<4;++I)
         if (auto* Qty=Cast<UTextBlock>(GetWidgetFromName(*FString::Printf(TEXT("SupplyCount%d"),I))))
             Qty->SetText(FText::FromString(FString::Printf(TEXT("%d"),Profile->Supplies[I])));
-    const float Now=GetWorld()->GetTimeSeconds();
     FString Buffs;
-    if (GM->WebUntil>Now) Buffs+=FString::Printf(TEXT("蛛网 %.0fs "),GM->WebUntil-Now);
-    if (GM->FrenzyUntil>Now) Buffs+=FString::Printf(TEXT("狂暴 %.0fs"),GM->FrenzyUntil-Now);
+    const float Now=GetWorld()->GetTimeSeconds();
+    const FString Message=SupplyData?SupplyData->GetSupplyMessage():FString();
+    if (SupplyData && SupplyData->IsWebActive(Now)) Buffs+=FString::Printf(TEXT("蛛网 %.0fs "),SupplyData->GetWebUntil()-Now);
+    if (SupplyData && SupplyData->IsFrenzyActive(Now)) Buffs+=FString::Printf(TEXT("狂暴 %.0fs"),SupplyData->GetFrenzyUntil()-Now);
     if (auto* Status=Cast<UTextBlock>(GetWidgetFromName(TEXT("CombatStatus"))))
-        Status->SetText(FText::FromString(GM->SupplyMessage.IsEmpty()?Buffs:GM->SupplyMessage+TEXT("  ")+Buffs));
+        Status->SetText(FText::FromString(Message.IsEmpty()?Buffs:Message+TEXT("  ")+Buffs));
 }
 void UBeachStatusWidget::MenuFromResult() { if (auto* GM=Mode(this)) GM->ReturnToMenu(); }
 void UBeachStatusWidget::UpdateResult()

@@ -17,6 +17,7 @@
 #include "Data/BeachTurretDataHandler.h"
 #include "Misc/AutomationTest.h"
 #include "Presentation/BeachSpawnPresentationConfig.h"
+#include "Presentation/BeachSupplyPresentationConfig.h"
 #include "Storage/BeachStorageManager.h"
 
 #include <type_traits>
@@ -588,6 +589,14 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     const FBeachSpawnPresentationConfig SpawnConfig = FBeachSpawnPresentationConfig::CreateDefault();
     TestEqual(TEXT("Spawn lane table is presentation-config-owned"), SpawnConfig.LaneOffsets.Num(), 5);
     TestTrue(TEXT("Recovery tuning is presentation-config-owned"), FMath::IsNearlyEqual(SpawnConfig.RecoverMinDistance, 650.f));
+    const FBeachWavePresentationConfig* GroundLayout = SpawnConfig.GetWaveLayout(1, false, 1);
+    const FBeachWavePresentationConfig* AirLayout = SpawnConfig.GetWaveLayout(2, true, 2);
+    TestTrue(TEXT("Ground wave layout comes from presentation config"),
+        GroundLayout && FMath::IsNearlyEqual(GroundLayout->SpawnDistance, 2200.f));
+    TestTrue(TEXT("Air wave layout comes from presentation config"),
+        AirLayout && FMath::IsNearlyEqual(AirLayout->SpawnDistance, 3100.f)
+        && FMath::IsNearlyEqual(AirLayout->HeightSpread, 220.f)
+        && FMath::IsNearlyEqual(AirLayout->LaneScale, 1.9f));
 
     TBeachCampaignDataHandler Handler;
     const TArray<const FBeachCampaignConfig*> Configs{ConfigObject.Get()};
@@ -716,12 +725,13 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Clearing web keeps frenzy active"), Data->IsFrenzyActive(26.f));
     TestTrue(TEXT("Wine heal value comes from config"), FMath::IsNearlyEqual(Data->GetWineHeal(), 35.f));
     TestTrue(TEXT("Firestorm damage comes from supply config"), FMath::IsNearlyEqual(ConfigObject->FirestormDamage, 190.f));
-    TestTrue(TEXT("Firestorm radius comes from supply config"), FMath::IsNearlyEqual(ConfigObject->FirestormTargetRadius, 780.f));
-    TestTrue(TEXT("Firestorm aim bounds come from supply config"),
-        FMath::IsNearlyEqual(ConfigObject->FirestormAimMinDistance, 300.f)
-        && FMath::IsNearlyEqual(ConfigObject->FirestormAimMaxDistance, 2400.f));
     TestTrue(TEXT("Bird strike damage comes from supply config"), FMath::IsNearlyEqual(ConfigObject->BirdStrikeDamage, 190.f));
-    TestTrue(TEXT("Bird strike radius comes from supply config"), FMath::IsNearlyEqual(ConfigObject->BirdStrikeSearchRadius, 4500.f));
+    const FBeachSupplyPresentationConfig SupplyPresentation;
+    TestTrue(TEXT("Firestorm radius comes from presentation config"), FMath::IsNearlyEqual(SupplyPresentation.FirestormTargetRadius, 780.f));
+    TestTrue(TEXT("Firestorm aim bounds come from presentation config"),
+        FMath::IsNearlyEqual(SupplyPresentation.FirestormAimMinDistance, 300.f)
+        && FMath::IsNearlyEqual(SupplyPresentation.FirestormAimMaxDistance, 2400.f));
+    TestTrue(TEXT("Bird strike radius comes from presentation config"), FMath::IsNearlyEqual(SupplyPresentation.BirdStrikeSearchRadius, 4500.f));
     TestTrue(TEXT("Supply cache export is empty"), Data->ToCacheData().isEmpty());
     TestTrue(TEXT("Supply state changes publish its concrete event"), SupplyChangedEvents > 0);
 

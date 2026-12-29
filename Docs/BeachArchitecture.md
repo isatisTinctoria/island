@@ -74,12 +74,12 @@ Source/island/Tests/
   `FBeachStageConfig` 区分地面/空战波次，`FBeachWaveConfig` 持有按顺序执行的
   `FBeachSpawnGroupConfig`（只能引用 `FBeachEnemyConfig`）、生成间隔和
   生命/速度/伤害倍率。表现层的 `FBeachSpawnPresentationConfig` 保存分路表、
-  生成距离、高度、地面探测范围、坡度约束、生成胶囊尺寸、地面回收阈值。
-  当前 `FBeachWaveConfig` 仍暂存每波的距离/高度/分路缩放字段，Logic 已不再
-  读取它们，后续可继续移入表现层按阶段/波次索引的布局配置。
+  地面探测范围、坡度约束、生成胶囊尺寸、地面回收阈值，以及按阶段/地面或空战/
+  波次索引的每波生成距离、高度和分路缩放。CampaignConfig 不再保存这些世界布局参数。
 - `FBeachSupplyConfig` 提供蛛网持续时间/射速倍率、狂暴持续时间/射速与伤害
-  倍率、米酒治疗量、提示消息持续时间，以及喷火/飞鸟伤害、目标半径、施法
-  距离与喷火地面探测范围。商店价格与玩家物资数量仍由旧
+  倍率、米酒治疗量、提示消息持续时间，以及喷火/飞鸟伤害。表现层的
+  `FBeachSupplyPresentationConfig` 保存目标半径、施法距离和喷火地面探测范围。
+  商店价格与玩家物资数量仍由旧
   `FBeachSupplySpec`/`UBeachTravelSession` 管理。
 - `FBeachEnemyConfig` 除基础数值外，也配置冲撞到达距离、蛛网初始/后续冷却、
   射程、弹速、寿命与命中余量。蛛网持续时间/减速倍率仍由 SupplyConfig 持有。
@@ -240,8 +240,8 @@ MakeShared<TData>()
   `ApplyAreaSkillTargets(Supply, Guids)`，Logic 才写入伤害和后续结算。
 - `OnStageLandingRequestedEvent`、`OnStageFlightRequestedEvent(NextStation)`、
   `OnMatchEndedEvent(bVictory)`：阶段/结局表现由 GameMode/IntroDirector 订阅执行。
-- `ABeachGameMode` 仍保留的兼容读取镜像 `WebUntil/FrenzyUntil/SupplyMessage`
-  由 Logic 写入 SupplyData 后同步；仍待后续 UI 清理。
+- GameMode 的 `WebUntil/FrenzyUntil/SupplyMessage` 兼容镜像已删除；
+  StatusWidget 直接读已绑定的 SupplyData 事件与当前状态。
 - 仍存在的旧边界：Logic 通过 `UBeachTravelSession` 直接处理 `Consume`、
   `RecordKill`、`AwardNoodles`；这是玩家存档/经济端口尚未决策的部分。
 
@@ -274,11 +274,10 @@ MakeShared<TData>()
 
 - 玩家存档与资源模块保持旧实现；Logic 仍直接调用旧 `UBeachTravelSession`
   的 Consume/RecordKill/AwardNoodles，需要决定用接口端口还是领域事件适配后再迁移。
-- 全局放置/碰撞/回收规则已移到 `FBeachSpawnPresentationConfig`（GameMode 持有）。
-  `FBeachWaveConfig` 的每波距离/高度/分路缩放仍暂存在 CampaignConfig 中供
-  GameMode 读取，Logic 已不再读取；后续继续移出。
+- 全局放置/碰撞/回收规则与每波布局、Supply 技能瞄准/范围参数已移到
+  `Presentation/` 配置；GameMode 持有并使用这些表现参数。
 - IntroWidget/RadarWidget 尚未全面采用 Initialize/Reload/OnDestroy 与事件；
-  StatusWidget、敌人血量绑定已完成，UI 部分时间显示和少量镜像仍待清理。
+  StatusWidget、敌人血量绑定已完成，UI 部分时间显示仍待清理。
 - HUD/Widget 完整事件化与视觉重构另行讨论。
 - 继续迁移经济（商店/背包数量/资源）与序章，再处理 UI 重构；最后统一处理
   蓝图资产中的旧命名。

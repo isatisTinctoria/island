@@ -27,19 +27,11 @@ struct FBeachWaveConfig
 {
     FBeachWaveConfig(
         float InSpawnInterval,
-        float InSpawnDistance,
-        float InHeightOffset,
-        float InHeightSpread,
-        float InLaneScale,
         float InHealthMultiplier,
         float InSpeedMultiplier,
         float InDamageMultiplier,
         TArray<FBeachSpawnGroupConfig> InSpawnGroups)
         : SpawnInterval(InSpawnInterval)
-        , SpawnDistance(InSpawnDistance)
-        , HeightOffset(InHeightOffset)
-        , HeightSpread(InHeightSpread)
-        , LaneScale(InLaneScale)
         , HealthMultiplier(InHealthMultiplier)
         , SpeedMultiplier(InSpeedMultiplier)
         , DamageMultiplier(InDamageMultiplier)
@@ -58,10 +50,6 @@ struct FBeachWaveConfig
     }
 
     const float SpawnInterval;
-    const float SpawnDistance;
-    const float HeightOffset;
-    const float HeightSpread;
-    const float LaneScale;
     const float HealthMultiplier;
     const float SpeedMultiplier;
     const float DamageMultiplier;
