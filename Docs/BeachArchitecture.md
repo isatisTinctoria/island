@@ -33,6 +33,7 @@ Source/island/Config/
     BeachTurretConfig.h/.cpp      炮台射速/视野/俯仰/灵敏度配置
     BeachCampaignConfig.h/.cpp    关卡规则、波次配方、阶段与生成/回收规则
     BeachSupplyConfig.h/.cpp      补给、蛛网/狂暴、喷火/飞鸟范围技能参数
+    BeachTimerConfig.h/.cpp       运行时计时器配置 ID（时长由创建方传入）
 Source/island/Data/
     BeachCacheData.h/.cpp          variant 缓存值与强类型读写
     BeachData.h                    TBeachData<TConfig> 生命周期
@@ -48,6 +49,16 @@ Source/island/Data/
     BeachCampaignDataHandler.h     战役 Data 处理器别名
     BeachSupplyData.h              蛛网/狂暴截止时间、提示消息与倍率规则
     BeachSupplyDataHandler.h       补给/Buff Data 处理器别名
+    BeachTimerData.h               计时器：begin/end/current/暂停时间和无参查询
+    BeachTimerDataHandler.h        计时器强拥有者；每帧更新、标记、统一销毁
+Source/island/Time/
+    BeachDateTime.h/.cpp           纯 C++ 时间/时长值类型，毫秒精度与运算符
+    BeachTimeProvider.h            可替换时间提供者接口
+    BeachSessionClock.h/.cpp       启动 UTC 锚定 + 单调时间推进的本地时钟
+Source/island/Presentation/
+    BeachSpawnPresentationConfig.h/.cpp    分路/地面探测/每波世界布局
+    BeachSupplyPresentationConfig.h        范围技能瞄准/目标半径
+    BeachEnemyPresentationConfig.h         接触距离/蛛网弹道参数
 Source/island/Logic/
     BeachLogicCluster.h/.cpp       跨模块逻辑与配置执行入口
 Source/island/Storage/
@@ -188,8 +199,9 @@ MakeShared<TData>()
 - `DestroyData` 先从活动表移除，保留局部强引用并调用 `OnDestroy()`；
   `OnDestroy()` 内广播零参数 `OnDestroyedEvent`，回调返回后才释放对象。
 - `Deinitialize()` 在仍有活动 Data 时返回 false，不丢弃 GUID/事件。
-- `UBeachDataSubsystem` 只创建并拥有 9 个 Config（5 敌人、1 炮弹、1 炮台、
-  1 战役、1 补给/Buff）和只读 Config getter；不再拥有 Handler 或 EventHub。
+- `UBeachDataSubsystem` 只创建并拥有 10 个 Config（5 敌人、1 炮弹、1 炮台、
+  1 战役、1 补给/Buff、1 计时器运行时）和只读 Config getter；同时持有启动时
+  锚定的 `FBeachSessionClock`；不再拥有战斗 Handler 或 EventHub。
 - `UBeachLogicCluster` 初始化并拥有 5 个 Handler；关卡结束时销毁全部 Data、
   断言 Handler 已空再反初始化。
 
@@ -252,6 +264,31 @@ MakeShared<TData>()
   StatusWidget 直接读已绑定的 SupplyData 事件与当前状态。
 - 仍存在的旧边界：Logic 通过 `UBeachTravelSession` 直接处理 `Consume`、
   `RecordKill`、`AwardNoodles`；这是玩家存档/经济端口尚未决策的部分。
+
+## 时间模块
+
+- `FBeachDateTime` 是以年为最高日历分量、毫秒精度的纯 C++ 值类型，同时表示
+  UTC 时间点和带符号时长。提供 `toInt()/toMillisecond()/toSecond()/toDouble()`、
+  `toString()` 中文时长（毫秒/秒/分/时）和 `toDateTimeString()`，以及比较、
+  加减、一元负号、复合赋值、数乘数除等运算符。运算为线性毫秒运算，不做自然月历法加法。
+- `IBeachTimeProvider` 是时间提供者抽象。当前实现 `FBeachSessionClock` 在启动时
+  采样一次 UTC，再以 `FPlatformTime` 单调时间推进；`ResetAnchor` 留作未来接 NTP。
+  GameInstance 的 `UBeachDataSubsystem` 持有该 SessionClock。
+- `TBeachTimerData` 保存 `beginTime/endTime/currentTime/totalPausedTime`、
+  `bContinueDuringPause`、`bMarkedForDestroy`。查询不接收 Now，返回 `FBeachDateTime`：
+  `GetBeginTime/GetEndTime`（当前有效时间轴）、`GetOriginalBeginTime/GetOriginalEndTime`
+  （减去累计暂停）、`GetTotalTime/GetElapsedTime/GetRemainingTime/GetPausedTime/GetWallElapsedTime`。
+  Timer 不自己标记、不自己销毁；仅继承的 `OnDestroy()` 广播 `OnDestroyedEvent`。
+- `TBeachTimerDataHandler` 是 Timer 强拥有者。每帧接收 `(DeltaSeconds, bGamePaused)`：
+  所有 Timer 推进 `currentTime`；暂停且 `bContinueDuringPause=false` 时同步推进
+  `beginTime/endTime/totalPausedTime`（剩余时间保持不变）；暂停且继续计时则只推进
+  `currentTime`。通过小数毫秒余量累计避免逐帧取整漂移。所有 Timer 更新完后统一
+  `DestroyData` 标记到期者并广播消亡事件。
+- `UBeachLogicCluster` 持有 Timer Handler，提供 `CreateTimer` 与
+  `TickTimers(DeltaSeconds,bGamePaused)`。GameMode Tick 在暂停时也执行计时器更新；
+  暂停期间不会继续普通战斗 Tick。
+- 当前已完成时间模块本体与测试；Supply/Turret/Enemy/Campaign 的旧 float 截止时间
+  尚未迁移为 Timer 句柄，将在后续阶段逐项替换。
 
 ## 已完成与待办
 
