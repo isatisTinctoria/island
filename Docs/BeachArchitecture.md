@@ -81,8 +81,9 @@ Source/island/Tests/
   `FBeachSupplyPresentationConfig` 保存目标半径、施法距离和喷火地面探测范围。
   商店价格与玩家物资数量仍由旧
   `FBeachSupplySpec`/`UBeachTravelSession` 管理。
-- `FBeachEnemyConfig` 除基础数值外，也配置冲撞到达距离、蛛网初始/后续冷却、
-  射程、弹速、寿命与命中余量。蛛网持续时间/减速倍率仍由 SupplyConfig 持有。
+- `FBeachEnemyConfig` 除基础数值外，也配置蛛网初始延迟、施放冷却和未找到目标时的
+  重试延迟。表现层的 `FBeachEnemyPresentationConfig` 保存接触距离、蛛网射程、
+  弹速、寿命与命中余量；蛛网减速持续时间/倍率仍由 SupplyConfig 持有。
 
 ## Data 与 Cache
 
@@ -240,6 +241,9 @@ MakeShared<TData>()
   `ApplyAreaSkillTargets(Supply, Guids)`，Logic 才写入伤害和后续结算。
 - `OnStageLandingRequestedEvent`、`OnStageFlightRequestedEvent(NextStation)`、
   `OnMatchEndedEvent(bVictory)`：阶段/结局表现由 GameMode/IntroDirector 订阅执行。
+- `OnEnemyWebCastRequestedEvent(EnemyGuid)`：蜘蛛的冷却和施放资格由 EnemyData/
+  Logic 决定。表现层检查射程并创建 `ABeachWebShot`，成功调用
+  `ConfirmEnemyWebCast`，无目标或生成失败调用 `DeferEnemyWebCast`。
 - GameMode 的 `WebUntil/FrenzyUntil/SupplyMessage` 兼容镜像已删除；
   StatusWidget 直接读已绑定的 SupplyData 事件与当前状态。
 - 仍存在的旧边界：Logic 通过 `UBeachTravelSession` 直接处理 `Consume`、

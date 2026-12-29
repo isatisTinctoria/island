@@ -486,7 +486,7 @@ void ABeachEnemy::BeginPlay()
     Super::BeginPlay();
     if (!data.IsValid()) { ConfigureKind(Kind); return; }
     const float MovementSpeed=data->GetRuntimeSpeed();
-    LastGroundProgress=GetWorld()->GetTimeSeconds(); NextProgressCheck=LastGroundProgress; GetCharacterMovement()->MaxWalkSpeed=MovementSpeed; GetCharacterMovement()->MaxFlySpeed=MovementSpeed; NextWebTime=GetWorld()->GetTimeSeconds()+data->config->WebInitialDelay; if (IsAirborne()) { GetCharacterMovement()->SetMovementMode(MOVE_Flying); if (auto* Anim=Asset<UAnimationAsset>(TEXT("/Game/Cinematic_Dragonfly/Animations/ANIM_TestSample.ANIM_TestSample"))) WingedMount->PlayAnimation(Anim,true); }
+    LastGroundProgress=GetWorld()->GetTimeSeconds(); NextProgressCheck=LastGroundProgress; GetCharacterMovement()->MaxWalkSpeed=MovementSpeed; GetCharacterMovement()->MaxFlySpeed=MovementSpeed; if (IsAirborne()) { GetCharacterMovement()->SetMovementMode(MOVE_Flying); if (auto* Anim=Asset<UAnimationAsset>(TEXT("/Game/Cinematic_Dragonfly/Animations/ANIM_TestSample.ANIM_TestSample"))) WingedMount->PlayAnimation(Anim,true); }
     if (auto* Anim=Asset<UAnimationAsset>((Kind==EBeachEnemyKind::Soldier || Kind==EBeachEnemyKind::Runner)?TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Walk_InPlace.A_MM_Walk_InPlace"):TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Idle.A_MM_Idle"))) { GetMesh()->PlayAnimation(Anim,true); GetMesh()->SetPlayRate(Kind==EBeachEnemyKind::Runner?2.25f:1.22f); }
     if (Kind==EBeachEnemyKind::Ant || Kind==EBeachEnemyKind::Spider || Kind==EBeachEnemyKind::Dragonfly)
     {
@@ -711,18 +711,6 @@ void ABeachEnemy::Tick(float DeltaSeconds)
         if (!data.IsValid() || data->IsResolved()) return;
         CheckGroundProgress();
         if (IsActorBeingDestroyed()) return;
-        if (Kind==EBeachEnemyKind::Spider && GetWorld()->GetTimeSeconds()>=NextWebTime)
-        {
-            auto* Pawn=UGameplayStatics::GetPlayerPawn(this,0);
-            if (Pawn && FVector::DistSquared(Pawn->GetActorLocation(),GetActorLocation())<FMath::Square(data->config->WebRange))
-            {
-                FActorSpawnParameters Params; Params.Owner=this;
-                Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-                if (auto* Shot=GetWorld()->SpawnActor<ABeachWebShot>(GetActorLocation()+FVector(0,0,40),GetActorRotation(),Params))
-                    Shot->Initialize(Pawn,data->config->WebProjectileSpeed,data->config->WebImpactMargin,data->config->WebProjectileLifetime);
-                NextWebTime=GetWorld()->GetTimeSeconds()+data->config->WebInterval;
-            }
-        }
     }
 }
 void ABeachEnemy::ApproachDefence(float DeltaSeconds)
@@ -738,9 +726,10 @@ void ABeachEnemy::CheckReachedDefence()
 {
     auto* Pawn = UGameplayStatics::GetPlayerPawn(this,0);
     const double Distance=Pawn?(IsAirborne()?FVector::Dist(Pawn->GetActorLocation()+FVector(0,0,150),GetActorLocation()):FVector::Dist2D(Pawn->GetActorLocation(),GetActorLocation())):1.e9;
-    if (data.IsValid() && !IsResolved() && Pawn && Distance < data->config->DefenceContactDistance) {
+    auto* GM=Mode(this);
+    if (data.IsValid() && !IsResolved() && Pawn && GM && Distance < GM->EnemyPresentationConfig.DefenceContactDistance) {
         bResolvedPresentation=true;
-        if (auto* GM = Mode(this); GM && GM->GetLogicCluster()) GM->GetLogicCluster()->ResolveWaveEnemy(data,false);
+        if (GM->GetLogicCluster()) GM->GetLogicCluster()->ResolveWaveEnemy(data,false);
         Destroy();
     }
 }
@@ -901,6 +890,7 @@ void ABeachGameMode::BeginPlay()
                 {
                     EnemySpawnRequestedHandle=LogicCluster->OnEnemySpawnRequestedEvent.AddUObject(this,&ABeachGameMode::HandleEnemySpawnRequestedEvent);
                     AreaSkillRequestedHandle=LogicCluster->OnAreaSkillRequestedEvent.AddUObject(this,&ABeachGameMode::HandleAreaSkillRequestedEvent);
+                    EnemyWebCastRequestedHandle=LogicCluster->OnEnemyWebCastRequestedEvent.AddUObject(this,&ABeachGameMode::HandleEnemyWebCastRequestedEvent);
                     StageLandingRequestedHandle=LogicCluster->OnStageLandingRequestedEvent.AddUObject(this,&ABeachGameMode::HandleStageLandingRequestedEvent);
                     StageFlightRequestedHandle=LogicCluster->OnStageFlightRequestedEvent.AddUObject(this,&ABeachGameMode::HandleStageFlightRequestedEvent);
                     MatchEndedHandle=LogicCluster->OnMatchEndedEvent.AddUObject(this,&ABeachGameMode::HandleMatchEndedEvent);
@@ -918,6 +908,8 @@ void ABeachGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
         EnemySpawnRequestedHandle.Reset();
         LogicCluster->OnAreaSkillRequestedEvent.Remove(AreaSkillRequestedHandle);
         AreaSkillRequestedHandle.Reset();
+        LogicCluster->OnEnemyWebCastRequestedEvent.Remove(EnemyWebCastRequestedHandle);
+        EnemyWebCastRequestedHandle.Reset();
         LogicCluster->OnStageLandingRequestedEvent.Remove(StageLandingRequestedHandle);
         StageLandingRequestedHandle.Reset();
         LogicCluster->OnStageFlightRequestedEvent.Remove(StageFlightRequestedHandle);
@@ -1336,6 +1328,43 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
     }
 #endif
 }
+void ABeachGameMode::HandleEnemyWebCastRequestedEvent(FGuid EnemyGuid)
+{
+    if (!LogicCluster) return;
+    ABeachEnemy* Caster=nullptr;
+    for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
+    {
+        if (It->GetDataGuid()==EnemyGuid && It->data.IsValid() && It->data->GetHp()>0)
+        {
+            Caster=*It;
+            break;
+        }
+    }
+    APawn* Target=UGameplayStatics::GetPlayerPawn(this,0);
+    if (!Caster || !Target)
+    {
+        LogicCluster->DeferEnemyWebCast(EnemyGuid);
+        return;
+    }
+    if (FVector::DistSquared(Target->GetActorLocation(),Caster->GetActorLocation())>=FMath::Square(EnemyPresentationConfig.WebRange))
+    {
+        LogicCluster->DeferEnemyWebCast(EnemyGuid);
+        return;
+    }
+    FActorSpawnParameters Params;
+    Params.Owner=Caster;
+    Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    auto* Shot=GetWorld()->SpawnActor<ABeachWebShot>(Caster->GetActorLocation()+FVector(0,0,40),Caster->GetActorRotation(),Params);
+    if (Shot)
+    {
+        Shot->Initialize(Target,EnemyPresentationConfig.WebProjectileSpeed,EnemyPresentationConfig.WebImpactMargin,EnemyPresentationConfig.WebProjectileLifetime);
+        LogicCluster->ConfirmEnemyWebCast(EnemyGuid);
+    }
+    else
+    {
+        LogicCluster->DeferEnemyWebCast(EnemyGuid);
+    }
+}
 void ABeachGameMode::HandleAreaSkillRequestedEvent(EBeachSupply Supply)
 {
     if (!LogicCluster) return;
@@ -1454,7 +1483,7 @@ void ABeachGameMode::ReportEnemy(bool bKilled)
     {
         ABeachEnemy* Enemy=*It;
         if (!Enemy->data.IsValid() || !LogicCluster || !LogicCluster->IsEnemyLive(Enemy)) continue;
-        if ((bKilled && Enemy->data->GetHp()<=0) || (!bKilled && Pawn && FVector::Dist2D(Pawn->GetActorLocation(),Enemy->GetActorLocation())<Enemy->data->config->DefenceContactDistance))
+        if ((bKilled && Enemy->data->GetHp()<=0) || (!bKilled && Pawn && FVector::Dist2D(Pawn->GetActorLocation(),Enemy->GetActorLocation())<EnemyPresentationConfig.DefenceContactDistance))
         {
             if (bKilled) Enemy->Die(); else Enemy->CheckReachedDefence();
             break;

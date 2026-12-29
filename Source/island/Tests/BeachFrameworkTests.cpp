@@ -18,6 +18,7 @@
 #include "Misc/AutomationTest.h"
 #include "Presentation/BeachSpawnPresentationConfig.h"
 #include "Presentation/BeachSupplyPresentationConfig.h"
+#include "Presentation/BeachEnemyPresentationConfig.h"
 #include "Storage/BeachStorageManager.h"
 
 #include <type_traits>
@@ -376,6 +377,20 @@ bool FBeachEnemyDataResolutionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Scaled speed is applied"), FMath::IsNearlyEqual(Enemy->GetRuntimeSpeed(), 385.f));
     TestTrue(TEXT("Scaled damage is applied"), FMath::IsNearlyEqual(Enemy->GetContactDamage(), 19.f));
 
+    Enemy->InitializeWebCooldown(10.f, 2.7f);
+    TestTrue(TEXT("Web initial delay is stored in enemy data"), FMath::IsNearlyEqual(Enemy->GetNextWebTime(), 12.7f));
+    TestFalse(TEXT("Web request is rejected before cooldown"), Enemy->TryBeginWebRequest(12.f));
+    TestTrue(TEXT("Web request is allowed when ready"), Enemy->TryBeginWebRequest(13.f));
+    TestTrue(TEXT("Web request is marked pending"), Enemy->IsWebRequestPending());
+    TestFalse(TEXT("Duplicate web request is rejected while pending"), Enemy->TryBeginWebRequest(14.f));
+    Enemy->ConfirmWebCast(13.f, 3.5f);
+    TestFalse(TEXT("Confirmed web cast clears pending state"), Enemy->IsWebRequestPending());
+    TestTrue(TEXT("Confirmed web cast schedules next cooldown"), FMath::IsNearlyEqual(Enemy->GetNextWebTime(), 16.5f));
+    TestTrue(TEXT("Web can request again after confirmed cooldown"), Enemy->TryBeginWebRequest(17.f));
+    Enemy->DeferWebCast(17.f, 0.1f);
+    TestTrue(TEXT("Declined web cast retries after short delay"), FMath::IsNearlyEqual(Enemy->GetNextWebTime(), 17.1f));
+    TestFalse(TEXT("Declined web cast clears pending state"), Enemy->IsWebRequestPending());
+
     Enemy->MarkResolved(false);
     TestTrue(TEXT("Arrival resolution is recorded"), Enemy->IsResolved());
     TestFalse(TEXT("An arrived enemy was not killed"), Enemy->IsDead());
@@ -583,7 +598,12 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Air wave scales health from config"), FMath::IsNearlyEqual(Dragonfly->MaxHealth * StageTwo->AirWaves[0].HealthMultiplier, 115.f));
     TestTrue(TEXT("Air wave scales speed from config"), FMath::IsNearlyEqual(Dragonfly->MoveSpeed * StageTwo->AirWaves[0].SpeedMultiplier, 340.f));
     TestTrue(TEXT("Air wave scales damage from config"), FMath::IsNearlyEqual(Dragonfly->ContactDamage * StageTwo->AirWaves[0].DamageMultiplier, 17.f));
-    TestTrue(TEXT("Spider web tuning lives on enemy config"), Spider && FMath::IsNearlyEqual(Spider->WebInterval, 3.5f) && FMath::IsNearlyEqual(Spider->WebRange, 2100.f));
+    TestTrue(TEXT("Spider web cooldown lives on enemy config"), Spider && FMath::IsNearlyEqual(Spider->WebInterval, 3.5f) && FMath::IsNearlyEqual(Spider->WebRetryDelay, 0.1f));
+    const FBeachEnemyPresentationConfig EnemyPresentation;
+    TestTrue(TEXT("Spider webshot flight tuning lives on presentation config"),
+        FMath::IsNearlyEqual(EnemyPresentation.WebRange, 2100.f)
+        && FMath::IsNearlyEqual(EnemyPresentation.WebProjectileSpeed, 680.f)
+        && FMath::IsNearlyEqual(EnemyPresentation.WebImpactMargin, 110.f));
     TestTrue(TEXT("Ground wave interval comes from wave config"), FMath::IsNearlyEqual(StageOne->GroundWaves[0].SpawnInterval, 1.52f));
     TestTrue(TEXT("Air wave interval comes from wave config"), FMath::IsNearlyEqual(StageOne->AirWaves[0].SpawnInterval, 2.15f));
     const FBeachSpawnPresentationConfig SpawnConfig = FBeachSpawnPresentationConfig::CreateDefault();

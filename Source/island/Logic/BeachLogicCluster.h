@@ -21,6 +21,7 @@ class ABeachGameMode;
 class UBeachDataSubsystem;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FBeachEnemySpawnRequestedEvent, FGuid RequestId, EBeachEnemyKind Kind);
+DECLARE_MULTICAST_DELEGATE_OneParam(FBeachEnemyWebCastRequestedEvent, FGuid EnemyGuid);
 DECLARE_MULTICAST_DELEGATE_OneParam(FBeachAreaSkillRequestedEvent, EBeachSupply Supply);
 DECLARE_MULTICAST_DELEGATE(FBeachStageLandingRequestedEvent);
 DECLARE_MULTICAST_DELEGATE_OneParam(FBeachStageFlightRequestedEvent, int32 NextStation);
@@ -104,6 +105,9 @@ public:
     void RejectEnemySpawnRequest(const FGuid& RequestId, float RetryDelay);
     /** Presentation performs spatial targeting/effects, then reports the selected enemy GUIDs here. */
     int32 ApplyAreaSkillTargets(EBeachSupply Supply, const TArray<FGuid>& TargetGuids);
+    /** Presentation confirms the spider found a target and spawned its webshot, or declines this attempt. */
+    bool ConfirmEnemyWebCast(const FGuid& EnemyGuid);
+    bool DeferEnemyWebCast(const FGuid& EnemyGuid);
 
     /**
      * Removes a terminal enemy from the roster, applies rewards or base damage,
@@ -151,6 +155,7 @@ private:
 public:
     /** Zero-ownership request fact. Presentation computes the world transform and then calls CreateEnemyDataForRequest. */
     mutable FBeachEnemySpawnRequestedEvent OnEnemySpawnRequestedEvent;
+    mutable FBeachEnemyWebCastRequestedEvent OnEnemyWebCastRequestedEvent;
     mutable FBeachAreaSkillRequestedEvent OnAreaSkillRequestedEvent;
     mutable FBeachStageLandingRequestedEvent OnStageLandingRequestedEvent;
     mutable FBeachStageFlightRequestedEvent OnStageFlightRequestedEvent;

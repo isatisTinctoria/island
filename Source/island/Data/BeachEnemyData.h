@@ -45,6 +45,36 @@ public:
         return bResolved;
     }
 
+    /** Logic-owned decision state for the spider's web-cast cooldown. */
+    float GetNextWebTime() const { return nextWebTime; }
+    bool IsWebRequestPending() const { return bWebRequestPending; }
+
+    void InitializeWebCooldown(float Now, float InitialDelay)
+    {
+        nextWebTime = Now + FMath::Max(0.f, InitialDelay);
+        bWebRequestPending = false;
+    }
+
+    bool TryBeginWebRequest(float Now)
+    {
+        if (bDead || bResolved || bWebRequestPending || Now < nextWebTime)
+            return false;
+        bWebRequestPending = true;
+        return true;
+    }
+
+    void ConfirmWebCast(float Now, float Interval)
+    {
+        bWebRequestPending = false;
+        nextWebTime = Now + FMath::Max(0.f, Interval);
+    }
+
+    void DeferWebCast(float Now, float RetryDelay)
+    {
+        bWebRequestPending = false;
+        nextWebTime = Now + FMath::Max(0.f, RetryDelay);
+    }
+
     void Initialize() override
     {
         Base::Initialize();
@@ -77,6 +107,8 @@ public:
         contactDamage = FMath::Max(0.f, InDamage);
         bDead = false;
         bResolved = false;
+        nextWebTime = 0.f;
+        bWebRequestPending = false;
     }
 
     /**
@@ -128,6 +160,8 @@ protected:
         contactDamage = FMath::Max(0.f, config->ContactDamage);
         bDead = false;
         bResolved = false;
+        nextWebTime = 0.f;
+        bWebRequestPending = false;
     }
 
     void ReloadDataByData(const FBeachCacheData& InData) override
@@ -149,6 +183,8 @@ private:
     float contactDamage = 0.f;
     bool bDead = false;
     bool bResolved = false;
+    float nextWebTime = 0.f;
+    bool bWebRequestPending = false;
 
 public:
     /** State-change notifications: listeners may then read current health/death state from this Data. */

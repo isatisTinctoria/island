@@ -324,8 +324,42 @@ TBeachDataHandle<const TBeachEnemyData> UBeachLogicCluster::CreateEnemyData(EBea
             Data->config->MaxHealth * HealthScale,
             Data->config->MoveSpeed * SpeedScale,
             Data->config->ContactDamage * DamageScale);
+        if (Kind == EBeachEnemyKind::Spider)
+        {
+            Data->InitializeWebCooldown(CurrentTime, Data->config->WebInitialDelay);
+        }
     }
     return Created;
+}
+
+bool UBeachLogicCluster::ConfirmEnemyWebCast(const FGuid& EnemyGuid)
+{
+    if (!EnemyHandler.IsValid() || !LiveEnemies.Contains(EnemyGuid))
+    {
+        return false;
+    }
+    const TSharedPtr<TBeachEnemyData> Data = EnemyHandler->FindMutableData(EnemyGuid);
+    if (!Data.IsValid() || !Data->IsWebRequestPending())
+    {
+        return false;
+    }
+    Data->ConfirmWebCast(CurrentTime, Data->config->WebInterval);
+    return true;
+}
+
+bool UBeachLogicCluster::DeferEnemyWebCast(const FGuid& EnemyGuid)
+{
+    if (!EnemyHandler.IsValid() || !LiveEnemies.Contains(EnemyGuid))
+    {
+        return false;
+    }
+    const TSharedPtr<TBeachEnemyData> Data = EnemyHandler->FindMutableData(EnemyGuid);
+    if (!Data.IsValid() || !Data->IsWebRequestPending())
+    {
+        return false;
+    }
+    Data->DeferWebCast(CurrentTime, Data->config->WebRetryDelay);
+    return true;
 }
 
 float UBeachLogicCluster::GetFireIntervalScale(float Now) const
@@ -693,10 +727,6 @@ void UBeachLogicCluster::UpdateWaves(float Now)
     }
     const bool bAirCombat = CampaignData->IsAirCombat();
     const TArray<FBeachWaveConfig>& WaveList = bAirCombat ? StageConfig->AirWaves : StageConfig->GroundWaves;
-    if (!PendingSpawnRequests.IsEmpty())
-    {
-        return;
-    }
     if (CampaignData->GetActiveEnemies() == 0
         && CampaignData->GetRemaining() == 0
         && Now >= CampaignData->GetNextWaveTime())
@@ -734,6 +764,31 @@ void UBeachLogicCluster::UpdateWaves(float Now)
                 EnemyConfig->ContactDamage * NextWave.DamageMultiplier,
                 NextWave.SpawnInterval);
         }
+    }
+
+    TArray<FGuid> ReadyWebCasters;
+    if (EnemyHandler.IsValid())
+    {
+        for (const TPair<FGuid, EBeachEnemyKind>& Pair : LiveEnemies)
+        {
+            if (Pair.Value != EBeachEnemyKind::Spider)
+            {
+                continue;
+            }
+            const TSharedPtr<TBeachEnemyData> Enemy = EnemyHandler->FindMutableData(Pair.Key);
+            if (Enemy.IsValid() && Enemy->TryBeginWebRequest(Now))
+            {
+                ReadyWebCasters.Add(Pair.Key);
+            }
+        }
+    }
+    for (const FGuid& EnemyGuid : ReadyWebCasters)
+    {
+        OnEnemyWebCastRequestedEvent.Broadcast(EnemyGuid);
+    }
+    if (!PendingSpawnRequests.IsEmpty())
+    {
+        return;
     }
 
     if (CampaignData->GetRemaining() <= 0 || Now < NextSpawnTime)

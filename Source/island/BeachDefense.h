@@ -15,6 +15,7 @@
 #include "Data/BeachTurretData.h"
 #include "Presentation/BeachSpawnPresentationConfig.h"
 #include "Presentation/BeachSupplyPresentationConfig.h"
+#include "Presentation/BeachEnemyPresentationConfig.h"
 #include "BeachDefense.generated.h"
 
 class UCameraComponent;
@@ -142,7 +143,6 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Tick(float DeltaSeconds) override;
 private:
-    float NextWebTime = 0;
     UPROPERTY() TArray<TObjectPtr<UPrimitiveComponent>> AirHitVolumes;
     void CreateAirHitVolumes();
     FVector AirDeathVelocity=FVector::ZeroVector;
@@ -206,6 +206,7 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite) TMap<EBeachEnemyKind,TSubclassOf<ABeachEnemy>> EnemyVariants;
     FBeachSpawnPresentationConfig SpawnPresentationConfig = FBeachSpawnPresentationConfig::CreateDefault();
     FBeachSupplyPresentationConfig SupplyPresentationConfig;
+    FBeachEnemyPresentationConfig EnemyPresentationConfig;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<UBeachPauseWidget> PauseWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class UBeachStatusWidget> StatusWidgetClass;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly) TSubclassOf<class ABeachIntroDirector> IntroDirectorClass;
@@ -261,12 +262,14 @@ private:
     void ApplyCombatStartPresentation();
     void HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyKind Kind);
     void HandleAreaSkillRequestedEvent(EBeachSupply Supply);
+    void HandleEnemyWebCastRequestedEvent(FGuid EnemyGuid);
     void HandleStageLandingRequestedEvent();
     void HandleStageFlightRequestedEvent(int32 NextStation);
     void HandleMatchEndedEvent(bool bVictory);
     bool FindGroundSpawn(const APawn* Pawn,float ForwardDistance,float Lateral,float Radius,float HalfHeight,const AActor* Ignore,FVector& Result) const;
     FDelegateHandle EnemySpawnRequestedHandle;
     FDelegateHandle AreaSkillRequestedHandle;
+    FDelegateHandle EnemyWebCastRequestedHandle;
     FDelegateHandle StageLandingRequestedHandle;
     FDelegateHandle StageFlightRequestedHandle;
     FDelegateHandle MatchEndedHandle;
