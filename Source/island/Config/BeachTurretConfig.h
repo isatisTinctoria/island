@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Config/BeachConfig.h"
 #include "Config/BeachProjectileConfig.h"
+#include "Time/BeachDateTime.h"
 
 /**
  * Immutable player-turret tuning. Its only pointer refers to another config.
@@ -14,7 +15,7 @@ public:
         FName InConfigId,
         const FBeachProjectileConfig* InProjectileConfig,
         float InDefaultSensitivity,
-        float InFireInterval,
+        FBeachDateTime InFireInterval,
         float InAimFOV,
         float InZoomFOV,
         float InZoomSensitivityScale,
@@ -27,7 +28,7 @@ public:
 
     const FBeachProjectileConfig* const ProjectileConfig;
     const float DefaultSensitivity;
-    const float FireInterval;
+    const FBeachDateTime FireInterval;
     const float AimFOV;
     const float ZoomFOV;
     const float ZoomSensitivityScale;

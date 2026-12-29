@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Config/BeachConfig.h"
 #include "Config/BeachEnemyConfig.h"
+#include "Time/BeachDateTime.h"
 
 /**
  * One ordered block in a wave recipe. The pointer may only refer to another
@@ -26,7 +27,7 @@ struct FBeachSpawnGroupConfig
 struct FBeachWaveConfig
 {
     FBeachWaveConfig(
-        float InSpawnInterval,
+        FBeachDateTime InSpawnInterval,
         float InHealthMultiplier,
         float InSpeedMultiplier,
         float InDamageMultiplier,
@@ -49,7 +50,7 @@ struct FBeachWaveConfig
         return Total;
     }
 
-    const float SpawnInterval;
+    const FBeachDateTime SpawnInterval;
     const float HealthMultiplier;
     const float SpeedMultiplier;
     const float DamageMultiplier;
@@ -83,8 +84,8 @@ public:
     FBeachCampaignConfig(
         FName InConfigId,
         float InMaxBaseHealth,
-        float InCombatStartDelay,
-        float InWaveIntermissionDelay,
+        FBeachDateTime InCombatStartDelay,
+        FBeachDateTime InWaveIntermissionDelay,
         float InAirPhaseRepair,
         TArray<FBeachStageConfig> InStages);
 
@@ -93,8 +94,8 @@ public:
     const FBeachWaveConfig* FindWaveConfig(int32 InStage, bool bAir, int32 InWave) const;
 
     const float MaxBaseHealth;
-    const float CombatStartDelay;
-    const float WaveIntermissionDelay;
+    const FBeachDateTime CombatStartDelay;
+    const FBeachDateTime WaveIntermissionDelay;
     const float AirPhaseRepair;
     const TArray<FBeachStageConfig> Stages;
 

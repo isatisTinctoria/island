@@ -34,7 +34,7 @@ struct FBeachPendingEnemySpawn
     float HealthScale = 1.f;
     float SpeedScale = 1.f;
     float DamageScale = 1.f;
-    float SpawnInterval = 1.f;
+    FBeachDateTime SpawnInterval = FBeachDateTime::FromMilliseconds(1000);
     bool bReplacement = false;
 };
 
@@ -153,6 +153,7 @@ private:
     int32 WaveSpawnCursor = 0;
     TMap<FGuid, FBeachPendingEnemySpawn> PendingSpawnRequests;
     void ClearSpawnTimer();
+    void ScheduleSpawnTimer(const FBeachDateTime& Duration);
     void ScheduleSpawnTimer(float Seconds);
     bool bInitialized = false;
 

@@ -187,14 +187,18 @@ void UBeachLogicCluster::ClearSpawnTimer()
     NextSpawnTimer.Reset();
 }
 
-void UBeachLogicCluster::ScheduleSpawnTimer(float Seconds)
+void UBeachLogicCluster::ScheduleSpawnTimer(const FBeachDateTime& Duration)
 {
     ClearSpawnTimer();
     if (TimerHandler.IsValid())
     {
-        NextSpawnTimer = TimerHandler->CreateTimer(
-            FBeachDateTime::FromSeconds(FMath::Max(0.f, Seconds)), false);
+        NextSpawnTimer = TimerHandler->CreateTimer(Duration.IsNegative() ? FBeachDateTime() : Duration, false);
     }
+}
+
+void UBeachLogicCluster::ScheduleSpawnTimer(float Seconds)
+{
+    ScheduleSpawnTimer(FBeachDateTime::FromSeconds(FMath::Max(0.f, Seconds)));
 }
 
 void UBeachLogicCluster::BeginCombatPhase()
@@ -205,7 +209,7 @@ void UBeachLogicCluster::BeginCombatPhase()
         if (TimerHandler.IsValid())
         {
             CampaignData->SetWaveTimer(TimerHandler->CreateTimer(
-                FBeachDateTime::FromSeconds(CampaignData->config->CombatStartDelay), false));
+                CampaignData->config->CombatStartDelay, false));
         }
     }
 }
@@ -225,7 +229,7 @@ void UBeachLogicCluster::BeginAirCombatPhase()
     if (TimerHandler.IsValid())
     {
         CampaignData->SetWaveTimer(TimerHandler->CreateTimer(
-            FBeachDateTime::FromSeconds(CampaignData->config->CombatStartDelay), false));
+            CampaignData->config->CombatStartDelay, false));
     }
 }
 
@@ -341,8 +345,8 @@ bool UBeachLogicCluster::NotifyTurretShot(const TBeachDataHandle<const TBeachTur
     {
         return false;
     }
-    const float IntervalSeconds = FMath::Max(0.f, Data->config->FireInterval * FMath::Max(0.f, IntervalScale));
-    const TBeachDataHandle<TBeachTimerData> Cooldown = TimerHandler->CreateTimer(FBeachDateTime::FromSeconds(IntervalSeconds), false);
+    const FBeachDateTime Interval = Data->config->FireInterval * static_cast<double>(FMath::Max(0.f, IntervalScale));
+    const TBeachDataHandle<TBeachTimerData> Cooldown = TimerHandler->CreateTimer(Interval, false);
     if (!Cooldown.IsValid())
     {
         return false;
@@ -400,7 +404,7 @@ TBeachDataHandle<const TBeachEnemyData> UBeachLogicCluster::CreateEnemyData(EBea
             if (TimerHandler.IsValid())
             {
                 Data->SetWebCooldownTimer(TimerHandler->CreateTimer(
-                    FBeachDateTime::FromSeconds(Data->config->WebInitialDelay), false));
+                    Data->config->WebInitialDelay, false));
             }
         }
     }
@@ -419,7 +423,7 @@ bool UBeachLogicCluster::ConfirmEnemyWebCast(const FGuid& EnemyGuid)
         return false;
     }
     const TBeachDataHandle<TBeachTimerData> Cooldown = TimerHandler->CreateTimer(
-        FBeachDateTime::FromSeconds(Data->config->WebInterval), false);
+        Data->config->WebInterval, false);
     if (!Cooldown.IsValid())
     {
         Data->ClearPendingWebRequest();
@@ -441,7 +445,7 @@ bool UBeachLogicCluster::DeferEnemyWebCast(const FGuid& EnemyGuid)
         return false;
     }
     const TBeachDataHandle<TBeachTimerData> Retry = TimerHandler->CreateTimer(
-        FBeachDateTime::FromSeconds(Data->config->WebRetryDelay), false);
+        Data->config->WebRetryDelay, false);
     if (!Retry.IsValid())
     {
         Data->ClearPendingWebRequest();
@@ -472,7 +476,7 @@ void UBeachLogicCluster::SetSupplyMessage(const FString& Text)
         TimerHandler->DestroyData(OldMessage->GetGuid());
     }
     const TBeachDataHandle<TBeachTimerData> Timer = TimerHandler->CreateTimer(
-        FBeachDateTime::FromSeconds(SupplyData->config->MessageDuration), false);
+        SupplyData->config->MessageDuration, false);
     SupplyData->SetMessage(Timer.IsValid() ? Text : FString(), Timer);
 }
 
@@ -483,7 +487,7 @@ void UBeachLogicCluster::ApplyWebDebuff()
         return;
     }
 
-    const FBeachDateTime Duration = FBeachDateTime::FromSeconds(SupplyData->config->WebDuration);
+    const FBeachDateTime Duration = SupplyData->config->WebDuration;
     if (const TSharedPtr<const TBeachTimerData> Existing = SupplyData->GetWebTimer().Pin())
     {
         const TSharedPtr<TBeachTimerData> MutableTimer = TimerHandler->FindMutableData(Existing->GetGuid());
@@ -555,8 +559,8 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply)
                 TimerHandler->DestroyData(OldFrenzy->GetGuid());
             }
             SupplyData->SetFrenzyTimer(TimerHandler->CreateTimer(
-                FBeachDateTime::FromSeconds(SupplyData->config->FrenzyDuration), false));
-            SetSupplyMessage(FString::Printf(TEXT("火鸡面：狂暴 %.0f 秒"), SupplyData->GetFrenzyDuration()));
+                SupplyData->config->FrenzyDuration, false));
+            SetSupplyMessage(FString::Printf(TEXT("火鸡面：狂暴 %.0f 秒"), SupplyData->GetFrenzyDuration().toDouble()));
             break;
         case EBeachSupply::Firestorm:
             SetSupplyMessage(TEXT("喷火！"));
@@ -713,7 +717,7 @@ void UBeachLogicCluster::ResolveWaveEnemy(const TBeachDataHandle<const TBeachEne
         if (TimerHandler.IsValid())
         {
             CampaignData->SetWaveTimer(TimerHandler->CreateTimer(
-                FBeachDateTime::FromSeconds(CampaignData->config->WaveIntermissionDelay), false));
+            CampaignData->config->WaveIntermissionDelay, false));
         }
     }
 }
@@ -877,7 +881,7 @@ void UBeachLogicCluster::UpdateWaves(float Now)
                 EnemyConfig->MaxHealth * NextWave.HealthMultiplier,
                 EnemyConfig->MoveSpeed * NextWave.SpeedMultiplier,
                 EnemyConfig->ContactDamage * NextWave.DamageMultiplier,
-                NextWave.SpawnInterval);
+                NextWave.SpawnInterval.toDouble());
         }
     }
 

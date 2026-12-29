@@ -555,7 +555,7 @@ bool FBeachCombatDataTest::RunTest(const FString& Parameters)
     TBeachTimerDataHandler CooldownHandler;
     TestTrue(TEXT("Cooldown timer handler initializes"), CooldownHandler.Initialize({&TimerConfig}));
     CooldownHandler.SetTimeProvider(&CooldownClock);
-    const TBeachDataHandle<TBeachTimerData> Cooldown = CooldownHandler.CreateTimer(FBeachDateTime::FromSeconds(Turret->config->FireInterval), false);
+    const TBeachDataHandle<TBeachTimerData> Cooldown = CooldownHandler.CreateTimer(Turret->config->FireInterval, false);
     Turret->SetFireCooldownTimer(Cooldown);
     TestFalse(TEXT("Shot cooldown timer blocks fire"), Turret->IsShotReady());
     CooldownHandler.Tick(0.1f, false);
@@ -627,14 +627,14 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Air wave scales health from config"), FMath::IsNearlyEqual(Dragonfly->MaxHealth * StageTwo->AirWaves[0].HealthMultiplier, 115.f));
     TestTrue(TEXT("Air wave scales speed from config"), FMath::IsNearlyEqual(Dragonfly->MoveSpeed * StageTwo->AirWaves[0].SpeedMultiplier, 340.f));
     TestTrue(TEXT("Air wave scales damage from config"), FMath::IsNearlyEqual(Dragonfly->ContactDamage * StageTwo->AirWaves[0].DamageMultiplier, 17.f));
-    TestTrue(TEXT("Spider web cooldown lives on enemy config"), Spider && FMath::IsNearlyEqual(Spider->WebInterval, 3.5f) && FMath::IsNearlyEqual(Spider->WebRetryDelay, 0.1f));
+    TestTrue(TEXT("Spider web cooldown lives on enemy config"), Spider && Spider->WebInterval == FBeachDateTime::FromMilliseconds(3500) && Spider->WebRetryDelay == FBeachDateTime::FromMilliseconds(100));
     const FBeachEnemyPresentationConfig EnemyPresentation;
     TestTrue(TEXT("Spider webshot flight tuning lives on presentation config"),
         FMath::IsNearlyEqual(EnemyPresentation.WebRange, 2100.f)
         && FMath::IsNearlyEqual(EnemyPresentation.WebProjectileSpeed, 680.f)
         && FMath::IsNearlyEqual(EnemyPresentation.WebImpactMargin, 110.f));
-    TestTrue(TEXT("Ground wave interval comes from wave config"), FMath::IsNearlyEqual(StageOne->GroundWaves[0].SpawnInterval, 1.52f));
-    TestTrue(TEXT("Air wave interval comes from wave config"), FMath::IsNearlyEqual(StageOne->AirWaves[0].SpawnInterval, 2.15f));
+    TestTrue(TEXT("Ground wave interval comes from wave config"), StageOne->GroundWaves[0].SpawnInterval == FBeachDateTime::FromMilliseconds(1520));
+    TestTrue(TEXT("Air wave interval comes from wave config"), StageOne->AirWaves[0].SpawnInterval == FBeachDateTime::FromMilliseconds(2150));
     const FBeachSpawnPresentationConfig SpawnConfig = FBeachSpawnPresentationConfig::CreateDefault();
     TestEqual(TEXT("Spawn lane table is presentation-config-owned"), SpawnConfig.LaneOffsets.Num(), 5);
     TestTrue(TEXT("Recovery tuning is presentation-config-owned"), FMath::IsNearlyEqual(SpawnConfig.RecoverMinDistance, 650.f));
@@ -672,7 +672,7 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     WaveTimers.SetTimeProvider(&WaveClock);
     Data->StartCombat();
     TestTrue(TEXT("StartCombat activates combat"), Data->IsCombatActive());
-    Data->SetWaveTimer(WaveTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->CombatStartDelay), false));
+    Data->SetWaveTimer(WaveTimers.CreateTimer(ConfigObject->CombatStartDelay, false));
     TestTrue(TEXT("Combat start delay becomes a timer"),
         Data->HasWaveTimer() && Data->GetWaveTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(3000));
     Data->StartNextWave(6);
@@ -694,7 +694,7 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     Data->RecordResolvedEnemy(true, 0.f);
     TestEqual(TEXT("Killed enemy increments kill count"), Data->GetKills(), 1);
     Data->ScheduleNextWave();
-    Data->SetWaveTimer(WaveTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->WaveIntermissionDelay), false));
+    Data->SetWaveTimer(WaveTimers.CreateTimer(ConfigObject->WaveIntermissionDelay, false));
     TestTrue(TEXT("Wave intermission becomes a timer"),
         Data->HasWaveTimer() && Data->GetWaveTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(3500));
     Data->Heal(50.f);
@@ -706,7 +706,7 @@ bool FBeachCampaignDataTest::RunTest(const FString& Parameters)
     Data->EndCombat();
     TestFalse(TEXT("EndCombat deactivates combat"), Data->IsCombatActive());
     Data->BeginAirPhase();
-    Data->SetWaveTimer(WaveTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->CombatStartDelay), false));
+    Data->SetWaveTimer(WaveTimers.CreateTimer(ConfigObject->CombatStartDelay, false));
     TestTrue(TEXT("Air phase activates air combat"), Data->IsAirCombat() && Data->IsCombatActive());
     TestEqual(TEXT("First air phase has one wave"), Data->GetTotalWaves(), 1);
     TestEqual(TEXT("Air phase resets wave counter"), Data->GetWave(), 0);
@@ -769,7 +769,7 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
     TBeachTimerDataHandler SupplyTimers;
     TestTrue(TEXT("Supply timer handler initializes"), SupplyTimers.Initialize({&SupplyTimerConfig}));
     SupplyTimers.SetTimeProvider(&SupplyClock);
-    Data->SetWebTimer(SupplyTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->WebDuration), false));
+    Data->SetWebTimer(SupplyTimers.CreateTimer(ConfigObject->WebDuration, false));
     TestTrue(TEXT("Web timer comes from supply config duration"),
         Data->GetWebTimer().IsValid()
         && Data->GetWebTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(4000));
@@ -779,7 +779,7 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Web does not change damage"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(), 1.f));
 
     SupplyClock.Current += FBeachDateTime::FromMilliseconds(3000);
-    Data->SetMessage(TEXT("蛛网命中"), SupplyTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->MessageDuration), false));
+    Data->SetMessage(TEXT("蛛网命中"), SupplyTimers.CreateTimer(ConfigObject->MessageDuration, false));
     SupplyTimers.Tick(2.5f, false);
     TestFalse(TEXT("Web weak handle expires when timer data is destroyed"), Data->IsWebActive());
     TestEqual(TEXT("Message remains before its timer expires"), Data->GetSupplyMessage(), FString(TEXT("蛛网命中")));
@@ -788,13 +788,13 @@ bool FBeachSupplyDataTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Message clears after its timer expires"), Data->HasMessage());
 
     SupplyClock.Current += FBeachDateTime::FromMilliseconds(2700);
-    Data->SetFrenzyTimer(SupplyTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->FrenzyDuration), false));
+    Data->SetFrenzyTimer(SupplyTimers.CreateTimer(ConfigObject->FrenzyDuration, false));
     TestTrue(TEXT("Frenzy duration comes from config"),
         Data->GetFrenzyTimer().Pin()->GetTotalTime() == FBeachDateTime::FromMilliseconds(10000));
     TestTrue(TEXT("Frenzy speeds fire interval"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(), 0.46f));
     TestTrue(TEXT("Frenzy raises damage"), FMath::IsNearlyEqual(Data->GetRoundDamageScale(), 1.5f));
 
-    Data->SetWebTimer(SupplyTimers.CreateTimer(FBeachDateTime::FromSeconds(ConfigObject->WebDuration), false));
+    Data->SetWebTimer(SupplyTimers.CreateTimer(ConfigObject->WebDuration, false));
     TestTrue(TEXT("Fire scaling composes web and frenzy"), FMath::IsNearlyEqual(Data->GetFireIntervalScale(), 2.4f * 0.46f));
     SupplyTimers.DestroyData(Data->GetWebTimer().GetGuid());
     Data->SetWebTimer({});

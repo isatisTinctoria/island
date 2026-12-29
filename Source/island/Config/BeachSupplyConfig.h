@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Config/BeachConfig.h"
+#include "Time/BeachDateTime.h"
 
 /**
  * Immutable combat tuning for in-level consumables and temporary effects.
@@ -12,23 +13,23 @@ class FBeachSupplyConfig : public FBeachConfig
 public:
     FBeachSupplyConfig(
         FName InConfigId,
-        float InWebDuration,
+        FBeachDateTime InWebDuration,
         float InWebFireIntervalMultiplier,
-        float InFrenzyDuration,
+        FBeachDateTime InFrenzyDuration,
         float InFrenzyFireIntervalMultiplier,
         float InFrenzyDamageMultiplier,
         float InWineHeal,
-        float InMessageDuration,
+        FBeachDateTime InMessageDuration,
         float InFirestormDamage,
         float InBirdStrikeDamage);
 
-    const float WebDuration;
+    const FBeachDateTime WebDuration;
     const float WebFireIntervalMultiplier;
-    const float FrenzyDuration;
+    const FBeachDateTime FrenzyDuration;
     const float FrenzyFireIntervalMultiplier;
     const float FrenzyDamageMultiplier;
     const float WineHeal;
-    const float MessageDuration;
+    const FBeachDateTime MessageDuration;
     const float FirestormDamage;
     const float BirdStrikeDamage;
 

@@ -303,7 +303,10 @@ MakeShared<TData>()
   Logic 的刷怪间隔 `NextSpawnTime` 也已改为 `NextSpawnTimer` 弱句柄：每个敌人创建
   成功后按 `SpawnInterval` 创建，生成被拒绝时按 `RetryDelay` 创建重试 Timer；
   Timer 到期销毁后弱句柄失效，下一次 UpdateWaves 才允许再发刷怪请求。
-  尚未迁移的只剩 Config 的旧 float 时长字段（运行时业务已全部使用 Timer/FBeachDateTime）。
+  Config 中的规则时长也已统一为 `FBeachDateTime`：`SpawnInterval`、`CombatStartDelay`、
+  `WaveIntermissionDelay`、`FireInterval`、`WebInitialDelay/WebInterval/WebRetryDelay`、
+  `WebDuration/FrenzyDuration/MessageDuration`。构造默认值通过 `FromSeconds` 转成
+  毫秒精度，Logic 创建 Timer 时直接传配置值，不再做秒数到截止时间的转换。
 
 ## 已完成与待办
 

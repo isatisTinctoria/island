@@ -5,8 +5,8 @@
 FBeachCampaignConfig::FBeachCampaignConfig(
     FName InConfigId,
     float InMaxBaseHealth,
-    float InCombatStartDelay,
-    float InWaveIntermissionDelay,
+    FBeachDateTime InCombatStartDelay,
+    FBeachDateTime InWaveIntermissionDelay,
     float InAirPhaseRepair,
     TArray<FBeachStageConfig> InStages)
     : FBeachConfig(InConfigId)
@@ -69,7 +69,7 @@ TUniquePtr<FBeachCampaignConfig> FBeachCampaignConfig::CreateDefaultConfig(const
         TArray<FBeachSpawnGroupConfig> Groups)
     {
         return FBeachWaveConfig(
-            Interval,
+            FBeachDateTime::FromSeconds(Interval),
             HealthScale,
             SpeedScale,
             DamageScale,
@@ -120,8 +120,8 @@ TUniquePtr<FBeachCampaignConfig> FBeachCampaignConfig::CreateDefaultConfig(const
     return MakeUnique<FBeachCampaignConfig>(
         BeachConfigIds::CampaignDefault,
         100.f,
-        3.f,
-        3.5f,
+        FBeachDateTime::FromSeconds(3.f),
+        FBeachDateTime::FromSeconds(3.5f),
         18.f,
         MoveTemp(Stages));
 }

@@ -4,13 +4,13 @@
 
 FBeachSupplyConfig::FBeachSupplyConfig(
     FName InConfigId,
-    float InWebDuration,
+    FBeachDateTime InWebDuration,
     float InWebFireIntervalMultiplier,
-    float InFrenzyDuration,
+    FBeachDateTime InFrenzyDuration,
     float InFrenzyFireIntervalMultiplier,
     float InFrenzyDamageMultiplier,
     float InWineHeal,
-    float InMessageDuration,
+    FBeachDateTime InMessageDuration,
     float InFirestormDamage,
     float InBirdStrikeDamage)
     : FBeachConfig(InConfigId)
@@ -30,13 +30,13 @@ TUniquePtr<FBeachSupplyConfig> FBeachSupplyConfig::CreateDefaultConfig()
 {
     return MakeUnique<FBeachSupplyConfig>(
         BeachConfigIds::SupplyBattleBuffs,
-        4.f,
+        FBeachDateTime::FromSeconds(4.f),
         2.4f,
-        10.f,
+        FBeachDateTime::FromSeconds(10.f),
         0.46f,
         1.5f,
         35.f,
-        2.6f,
+        FBeachDateTime::FromSeconds(2.6f),
         190.f,
         190.f);
 }

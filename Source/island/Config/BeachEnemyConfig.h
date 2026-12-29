@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Config/BeachConfig.h"
+#include "Time/BeachDateTime.h"
 
 /**
  * Immutable definition of one enemy archetype.
@@ -21,9 +22,9 @@ public:
         float InMoveSpeed,
         float InContactDamage,
         int32 InGoldReward,
-        float InWebInitialDelay,
-        float InWebInterval,
-        float InWebRetryDelay);
+        FBeachDateTime InWebInitialDelay,
+        FBeachDateTime InWebInterval,
+        FBeachDateTime InWebRetryDelay);
 
     const FString DisplayName;
     const FString Description;
@@ -32,9 +33,9 @@ public:
     const float MoveSpeed;
     const float ContactDamage;
     const int32 GoldReward;
-    const float WebInitialDelay;
-    const float WebInterval;
-    const float WebRetryDelay;
+    const FBeachDateTime WebInitialDelay;
+    const FBeachDateTime WebInterval;
+    const FBeachDateTime WebRetryDelay;
 
     /**
      * Builds the default enemy configuration objects in C++.

@@ -54,7 +54,7 @@ public:
     }
 
     float GetWineHeal() const { return config->WineHeal; }
-    float GetFrenzyDuration() const { return config->FrenzyDuration; }
+    FBeachDateTime GetFrenzyDuration() const { return config->FrenzyDuration; }
 
     void Initialize() override { Base::Initialize(); }
 
