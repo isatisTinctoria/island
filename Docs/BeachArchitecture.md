@@ -300,7 +300,10 @@ MakeShared<TData>()
   Logic 创建 CombatStartDelay Timer，清扫完毕 ScheduleNextWave 后创建
   WaveIntermissionDelay Timer；Timer 销毁后 Handler 弱句柄失效，UpdateWaves
   才允许开始下一波。GameMode/状态 HUD 从 Timer 的剩余时间读取倒计时。
-  尚未迁移的只剩 Logic 自己的 `NextSpawnTime` 与 Config 的旧 float 时长字段。
+  Logic 的刷怪间隔 `NextSpawnTime` 也已改为 `NextSpawnTimer` 弱句柄：每个敌人创建
+  成功后按 `SpawnInterval` 创建，生成被拒绝时按 `RetryDelay` 创建重试 Timer；
+  Timer 到期销毁后弱句柄失效，下一次 UpdateWaves 才允许再发刷怪请求。
+  尚未迁移的只剩 Config 的旧 float 时长字段（运行时业务已全部使用 Timer/FBeachDateTime）。
 
 ## 已完成与待办
 

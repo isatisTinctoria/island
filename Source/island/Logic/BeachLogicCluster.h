@@ -35,7 +35,6 @@ struct FBeachPendingEnemySpawn
     float SpeedScale = 1.f;
     float DamageScale = 1.f;
     float SpawnInterval = 1.f;
-    float RequestedAt = 0.f;
     bool bReplacement = false;
 };
 
@@ -149,10 +148,12 @@ private:
     TBeachDataHandle<TBeachTurretData> TurretData;
     TMap<FGuid, EBeachEnemyKind> LiveEnemies;
     TArray<EBeachEnemyKind> RequeuedKinds;
-    float NextSpawnTime = 0.f;
+    TBeachDataHandle<const TBeachTimerData> NextSpawnTimer;
     float CurrentTime = 0.f;
     int32 WaveSpawnCursor = 0;
     TMap<FGuid, FBeachPendingEnemySpawn> PendingSpawnRequests;
+    void ClearSpawnTimer();
+    void ScheduleSpawnTimer(float Seconds);
     bool bInitialized = false;
 
 public:

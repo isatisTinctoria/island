@@ -175,6 +175,28 @@ void UBeachLogicCluster::TickTimers(float DeltaSeconds, bool bGamePaused)
     }
 }
 
+void UBeachLogicCluster::ClearSpawnTimer()
+{
+    if (const TSharedPtr<const TBeachTimerData> Existing = NextSpawnTimer.Pin())
+    {
+        if (TimerHandler.IsValid())
+        {
+            TimerHandler->DestroyData(Existing->GetGuid());
+        }
+    }
+    NextSpawnTimer.Reset();
+}
+
+void UBeachLogicCluster::ScheduleSpawnTimer(float Seconds)
+{
+    ClearSpawnTimer();
+    if (TimerHandler.IsValid())
+    {
+        NextSpawnTimer = TimerHandler->CreateTimer(
+            FBeachDateTime::FromSeconds(FMath::Max(0.f, Seconds)), false);
+    }
+}
+
 void UBeachLogicCluster::BeginCombatPhase()
 {
     if (bInitialized && CampaignData.IsValid() && !CampaignData->IsCombatActive())
@@ -198,6 +220,7 @@ void UBeachLogicCluster::BeginAirCombatPhase()
     LiveEnemies.Reset();
     RequeuedKinds.Reset();
     PendingSpawnRequests.Reset();
+    NextSpawnTimer.Reset();
     CampaignData->BeginAirPhase();
     if (TimerHandler.IsValid())
     {
@@ -833,7 +856,7 @@ void UBeachLogicCluster::UpdateWaves(float Now)
         const FBeachWaveConfig& NextWave = WaveList[CampaignData->GetWave()];
         CampaignData->StartNextWave(NextWave.GetEnemyCount());
         WaveSpawnCursor = 0;
-        NextSpawnTime = Now;
+        ClearSpawnTimer();
         UE_LOG(
             LogTemp,
             Display,
@@ -883,7 +906,7 @@ void UBeachLogicCluster::UpdateWaves(float Now)
         return;
     }
 
-    if (CampaignData->GetRemaining() <= 0 || Now < NextSpawnTime)
+    if (CampaignData->GetRemaining() <= 0 || NextSpawnTimer.IsValid())
     {
         return;
     }
@@ -901,7 +924,6 @@ void UBeachLogicCluster::UpdateWaves(float Now)
     Request.SpeedScale = WaveConfig->SpeedMultiplier;
     Request.DamageScale = WaveConfig->DamageMultiplier;
     Request.SpawnInterval = WaveConfig->SpawnInterval;
-    Request.RequestedAt = Now;
     Request.bReplacement = bReplacement;
 
     const FGuid RequestId = FGuid::NewGuid();
@@ -939,7 +961,7 @@ TBeachDataHandle<const TBeachEnemyData> UBeachLogicCluster::CreateEnemyDataForRe
         ++WaveSpawnCursor;
     }
     PendingSpawnRequests.Remove(RequestId);
-    NextSpawnTime = Accepted.RequestedAt + Accepted.SpawnInterval;
+    ScheduleSpawnTimer(Accepted.SpawnInterval);
     return EnemyData;
 }
 
@@ -948,6 +970,6 @@ void UBeachLogicCluster::RejectEnemySpawnRequest(const FGuid& RequestId, float R
     FBeachPendingEnemySpawn Request;
     if (PendingSpawnRequests.RemoveAndCopyValue(RequestId, Request))
     {
-        NextSpawnTime = Request.RequestedAt + FMath::Max(0.f, RetryDelay);
+        ScheduleSpawnTimer(RetryDelay);
     }
 }
