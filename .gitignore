@@ -4,6 +4,8 @@ Intermediate/
 Saved/
 .vs/
 .idea/
+# Local IntelliSense configuration generated from this machine's Unreal/MSVC paths
+/Source/island/.vscode/c_cpp_properties.json
 *.sln
 *.VC.db
 *.VC.opendb
