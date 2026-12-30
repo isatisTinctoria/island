@@ -12,4 +12,5 @@ namespace BeachConfigIds
     inline const FName ResourcePlayer(TEXT("Resource.Player"));
     inline const FName VanityPlayer(TEXT("Vanity.Player"));
     inline const FName ProfileDefaults(TEXT("Profile.Defaults"));
+    inline const FName BestiaryDefault(TEXT("Bestiary.Default"));
 }

@@ -12,6 +12,7 @@
 #include "Config/BeachProfileDefaultsConfig.h"
 #include "Config/BeachResourceConfig.h"
 #include "Config/BeachVanityConfig.h"
+#include "Config/BeachBestiaryConfig.h"
 #include "Data/BeachCacheData.h"
 #include "Data/BeachCampaignDataHandler.h"
 #include "Data/BeachDataHandler.h"
@@ -22,11 +23,14 @@
 #include "Data/BeachTimerDataHandler.h"
 #include "Data/BeachResourceDataHandler.h"
 #include "Data/BeachVanityDataHandler.h"
+#include "Data/BeachBestiaryDataHandler.h"
 #include "Misc/AutomationTest.h"
 #include "Presentation/BeachSpawnPresentationConfig.h"
 #include "Presentation/BeachSupplyPresentationConfig.h"
 #include "Presentation/BeachEnemyPresentationConfig.h"
 #include "Reward/BeachRewardService.h"
+#include "Resource/BeachTaskStatistics.h"
+#include "Logic/BeachBestiaryLogic.h"
 #include "Storage/BeachStorageManager.h"
 #include "Time/BeachDateTime.h"
 #include "Time/BeachSessionClock.h"
@@ -1060,6 +1064,49 @@ bool FBeachResourceSystemTest::RunTest(const FString& Parameters)
     VanityHandler.DestroyAllData();
     TestTrue(TEXT("Resource handler deinitializes"), ResourceHandler.Deinitialize());
     TestTrue(TEXT("Vanity handler deinitializes"), VanityHandler.Deinitialize());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachBestiaryStatsTest,
+    "Beach.Framework.BestiaryStats",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachBestiaryStatsTest::RunTest(const FString& Parameters)
+{
+    const TArray<TUniquePtr<FBeachEnemyConfig>> EnemyObjects = FBeachEnemyConfig::CreateDefaultConfigs();
+    const TArray<const FBeachEnemyConfig*> EnemyConfigs = MakeConfigPointers(EnemyObjects);
+    const TUniquePtr<FBeachBestiaryConfig> Config = FBeachBestiaryConfig::CreateDefaultConfig(EnemyConfigs);
+    TBeachBestiaryDataHandler Handler;
+    TestTrue(TEXT("Bestiary handler initializes"), Handler.Initialize({Config.Get()}));
+    const TBeachDataHandle<TBeachBestiaryData> Data = Handler.CreateData(BeachConfigIds::BestiaryDefault);
+    TestTrue(TEXT("Bestiary materializes all enemies"), Data->GetEntries().size() == 5);
+    TestFalse(TEXT("Bestiary starts locked"), Data->FindByKind(static_cast<int32>(EBeachEnemyKind::Spider))->bUnlocked);
+
+    TBeachTaskStatisticsService Stats;
+    TBeachBestiaryLogic Logic;
+    int32 StatEvents = 0;
+    Stats.OnStatEvent.AddLambda([&StatEvents](const FBeachStatParameter&) { ++StatEvents; });
+    Logic.Bind(Data.Get(), &Stats);
+    TestTrue(TEXT("Kill stat is forwarded"), Stats.ReportEnemyKilled(EBeachEnemyKind::Spider, 1.0));
+    TestTrue(TEXT("Second spider kill is forwarded"), Stats.ReportEnemyKilled(EBeachEnemyKind::Spider, 1.0));
+    TestTrue(TEXT("Runner kill is forwarded"), Stats.ReportEnemyKilled(EBeachEnemyKind::Runner, 1.0));
+    TestTrue(TEXT("Resource gain stat is forwarded"), Stats.ReportGainResource(BeachResourceKey::Gold, 10.0));
+    TestEqual(TEXT("Relay forwards each parameter once"), StatEvents, 4);
+    TestEqual(TEXT("Bestiary accumulates spider kills itself"), Data->FindByKind(static_cast<int32>(EBeachEnemyKind::Spider))->KillCount, static_cast<int64>(2));
+    TestTrue(TEXT("Spider bestiary entry unlocks after kills"), Data->FindByKind(static_cast<int32>(EBeachEnemyKind::Spider))->bUnlocked);
+    TestEqual(TEXT("Runner kill does not leak into spider"), Data->FindByKind(static_cast<int32>(EBeachEnemyKind::Runner))->KillCount, static_cast<int64>(1));
+    TestEqual(TEXT("Unkilled enemy remains locked"), Data->FindByKind(static_cast<int32>(EBeachEnemyKind::Ant))->KillCount, static_cast<int64>(0));
+    const FBeachCacheData Cache = Data->ToCacheData();
+    const TBeachDataHandle<TBeachBestiaryData> Loaded = Handler.CreateData(BeachConfigIds::BestiaryDefault);
+    Loaded->ReloadData(Cache);
+    TestEqual(TEXT("Bestiary kill counts survive cache roundtrip"), Loaded->FindByKind(static_cast<int32>(EBeachEnemyKind::Spider))->KillCount, static_cast<int64>(2));
+    TestTrue(TEXT("Bestiary unlock survives cache roundtrip"), Loaded->FindByKind(static_cast<int32>(EBeachEnemyKind::Runner))->bUnlocked);
+    Logic.Unbind();
+    Stats.ReportEnemyKilled(EBeachEnemyKind::Spider, 1.0);
+    TestEqual(TEXT("Unbound bestiary ignores later stats"), Data->FindByKind(static_cast<int32>(EBeachEnemyKind::Spider))->KillCount, static_cast<int64>(2));
+    Handler.DestroyAllData();
+    TestTrue(TEXT("Bestiary handler deinitializes"), Handler.Deinitialize());
     return true;
 }
 
