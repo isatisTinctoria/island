@@ -182,6 +182,10 @@ private:
     UFUNCTION() void BackToMenu();
     void BuySupply(EBeachSupply Supply);
     void UpdateShopAndBestiary();
+    void HandleIntroDataChanged();
+    void HandleIntroResourceChanged(int32 Key,double OldValue,double NewValue);
+    void HandleIntroVanityChanged(int32 Key,int32 OldStatus,int32 NewStatus);
+    void UnbindDataEvents();
     UFUNCTION() void CloseOptions();
     UFUNCTION() void ChangeSensitivity(float Value);
     void DisplayPanel(const TCHAR* Name,bool bVisible);
@@ -191,6 +195,11 @@ private:
     UPROPERTY() TObjectPtr<ABeachIntroDirector> Director;
     UPROPERTY() TObjectPtr<UEditableTextBox> NameField;
     UPROPERTY() TObjectPtr<USlider> AimSlider;
+    TWeakObjectPtr<class UBeachOutGameSubsystem> IntroOutGame;
+    FDelegateHandle IntroResourceHandle;
+    FDelegateHandle IntroShopHandle;
+    FDelegateHandle IntroVanityHandle;
+    FDelegateHandle IntroBestiaryHandle;
     EBeachIntroPhase PreviousPhase = EBeachIntroPhase::Combat;
     bool bSettings = false;
     bool bShop = false;
@@ -228,5 +237,3 @@ private:
     float RefreshTime = 0.f;
     TWeakObjectPtr<ABeachGameMode> BoundMode;
 };
-
-

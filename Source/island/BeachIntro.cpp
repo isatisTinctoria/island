@@ -815,11 +815,39 @@ bool UBeachIntroWidget::Initialize()
 
 void UBeachIntroWidget::Reload(ABeachIntroDirector* InDirector)
 {
+    UnbindDataEvents();
     Director=InDirector;
+    if (UGameInstance* GameInstance=GetGameInstance())
+        IntroOutGame=GameInstance->GetSubsystem<UBeachOutGameSubsystem>();
+    if (IntroOutGame.IsValid())
+    {
+        if (auto* Resource=IntroOutGame->GetResourceData()) IntroResourceHandle=Resource->OnChangedEvent.AddUObject(this,&UBeachIntroWidget::HandleIntroResourceChanged);
+        if (auto* Shop=IntroOutGame->GetShopData()) IntroShopHandle=Shop->OnChangedEvent.AddUObject(this,&UBeachIntroWidget::HandleIntroDataChanged);
+        if (auto* Vanity=IntroOutGame->GetVanityData()) IntroVanityHandle=Vanity->OnChangedEvent.AddUObject(this,&UBeachIntroWidget::HandleIntroVanityChanged);
+        if (auto* Bestiary=IntroOutGame->GetBestiaryData()) IntroBestiaryHandle=Bestiary->OnChangedEvent.AddUObject(this,&UBeachIntroWidget::HandleIntroDataChanged);
+    }
 }
-
+void UBeachIntroWidget::UnbindDataEvents()
+{
+    if (IntroOutGame.IsValid())
+    {
+        if (auto* Resource=IntroOutGame->GetResourceData(); Resource && IntroResourceHandle.IsValid()) Resource->OnChangedEvent.Remove(IntroResourceHandle);
+        if (auto* Shop=IntroOutGame->GetShopData(); Shop && IntroShopHandle.IsValid()) Shop->OnChangedEvent.Remove(IntroShopHandle);
+        if (auto* Vanity=IntroOutGame->GetVanityData(); Vanity && IntroVanityHandle.IsValid()) Vanity->OnChangedEvent.Remove(IntroVanityHandle);
+        if (auto* Bestiary=IntroOutGame->GetBestiaryData(); Bestiary && IntroBestiaryHandle.IsValid()) Bestiary->OnChangedEvent.Remove(IntroBestiaryHandle);
+    }
+    IntroResourceHandle.Reset(); IntroShopHandle.Reset(); IntroVanityHandle.Reset(); IntroBestiaryHandle.Reset();
+    IntroOutGame.Reset();
+}
+void UBeachIntroWidget::HandleIntroDataChanged()
+{
+    if (bShop || bBestiary) UpdateShopAndBestiary();
+}
+void UBeachIntroWidget::HandleIntroResourceChanged(int32 Key,double OldValue,double NewValue) { HandleIntroDataChanged(); }
+void UBeachIntroWidget::HandleIntroVanityChanged(int32 Key,int32 OldStatus,int32 NewStatus) { HandleIntroDataChanged(); }
 void UBeachIntroWidget::OnDestroy()
 {
+    UnbindDataEvents();
     Director=nullptr;
     NameField=nullptr;
     AimSlider=nullptr;
