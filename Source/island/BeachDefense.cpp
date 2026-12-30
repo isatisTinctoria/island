@@ -1766,18 +1766,23 @@ void UBeachStatusWidget::RestartFromButton()
 void ABeachHUD::BeginPlay()
 {
     Super::BeginPlay();
-    if (auto* GM=Mode(this))
-        if (GM->StatusWidgetClass)
-        {
-            Status=CreateWidget<UBeachStatusWidget>(GetOwningPlayerController(),GM->StatusWidgetClass);
-            if (Status)
-            {
-                UBeachLogicCluster* Logic=GM->GetLogicCluster();
-                Status->Reload(Logic,GM->GetCampaignData(),Logic?Logic->GetSupplyData():nullptr);
-                Status->SetVisibility(GM->IsCombatActive()?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
-                Status->AddToViewport();
-            }
-        }
+    auto* GM=Mode(this);
+    if (!GM) return;
+    if (!GM->StatusWidgetClass)
+    {
+        UE_LOG(LogTemp,Error,TEXT("BEACH_HUD_MISSING_STATUS_WIDGET_CLASS"));
+        return;
+    }
+    Status=CreateWidget<UBeachStatusWidget>(GetOwningPlayerController(),GM->StatusWidgetClass);
+    if (!Status)
+    {
+        UE_LOG(LogTemp,Error,TEXT("BEACH_HUD_STATUS_WIDGET_CREATE_FAILED"));
+        return;
+    }
+    UBeachLogicCluster* Logic=GM->GetLogicCluster();
+    Status->Reload(Logic,GM->GetCampaignData(),Logic?Logic->GetSupplyData():nullptr);
+    Status->SetVisibility(GM->IsCombatActive()?ESlateVisibility::SelfHitTestInvisible:ESlateVisibility::Collapsed);
+    Status->AddToViewport();
 }
 void ABeachHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
