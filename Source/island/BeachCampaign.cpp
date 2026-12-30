@@ -17,17 +17,6 @@ FName BeachEnemyConfigId(EBeachEnemyKind Kind)
     return Ids[FMath::Clamp(static_cast<int32>(Kind),0,UE_ARRAY_COUNT(Ids)-1)];
 }
 
-const FBeachSupplySpec& BeachSupplySpec(EBeachSupply Supply)
-{
-    static const FBeachSupplySpec Specs[] = {
-        {TEXT("米酒"),TEXT("恢复 35 点生命，清除蛛网等负面状态。"),TEXT("T_ItemWine"),25},
-        {TEXT("火鸡面"),TEXT("10 秒狂暴：伤害提升 50%，射速大幅提高。"),TEXT("T_ItemNoodles"),35},
-        {TEXT("喷火"),TEXT("向地面瞄准位置释放火焰，重创附近地面敌人。"),TEXT("T_ItemFire"),50},
-        {TEXT("飞鸟"),TEXT("召唤鸟群，攻击附近空中的蜻蜓骑兵。"),TEXT("T_ItemBird"),50}
-    };
-    return Specs[FMath::Clamp(static_cast<int32>(Supply),0,UE_ARRAY_COUNT(Specs)-1)];
-}
-
 UTexture2D* BeachIcon(const FString& Name)
 {
     return LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/BeachDefense/UI/%s.%s"),*Name,*Name));

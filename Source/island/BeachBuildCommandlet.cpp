@@ -2,6 +2,7 @@
 #include "BeachDefense.h"
 #include "BeachIntro.h"
 #include "Config/BeachEnemyConfig.h"
+#include "Config/BeachShopConfig.h"
 #if WITH_EDITOR
 #include "FileHelpers.h"
 #include "Engine/StaticMeshActor.h"
@@ -742,7 +743,8 @@ namespace
         }
         CampaignSkin();
         TArray<UTexture2D*> ItemIcons,EnemyIcons;
-        for (int32 I=0;I<4;++I) ItemIcons.Add(ImportCampaignIcon(*BeachSupplySpec(static_cast<EBeachSupply>(I)).Icon));
+        const TUniquePtr<FBeachShopConfig> ShopCatalog=FBeachShopConfig::CreateDefaultConfig();
+        for (int32 I=0;I<4;++I) ItemIcons.Add(ImportCampaignIcon(*ShopCatalog->GetProducts()[I].IconName));
         const TArray<TUniquePtr<FBeachEnemyConfig>> EnemyConfigs=FBeachEnemyConfig::CreateDefaultConfigs();
         for (int32 I=0;I<5;++I) EnemyIcons.Add(ImportCampaignIcon(*EnemyConfigs[I]->IconName));
         auto* SkinIcon=ImportCampaignIcon(TEXT("T_SkinCloth"));
@@ -799,14 +801,14 @@ namespace
             const TCHAR* Buttons[]={TEXT("BuyWine"),TEXT("BuySpicy"),TEXT("BuyFire"),TEXT("BuyBirds")};
             for (int32 I=0;I<4;++I)
             {
-                const auto& Spec=BeachSupplySpec(static_cast<EBeachSupply>(I));
+                const auto& Spec=ShopCatalog->GetProducts()[I];
                 const float X=35+(I%2)*730, Y=105+(I/2)*245;
                 const FString Suffix=FString::FromInt(I);
                 Slot(Shop,Panel(Tree,*(TEXT("ItemBG")+Suffix),Plain),{0,0},{X,Y},{710,228});
                 IconAt(Tree,Shop,*(TEXT("ShopIcon")+Suffix),ItemIcons[I],{X+12,Y+25},{153,153});
                 TextAt(Tree,Shop,*(TEXT("ItemTitle")+Suffix),*Spec.Name,32,Light,{X+175,Y+12},{510,45});
                 TextAt(Tree,Shop,*(TEXT("ItemText")+Suffix),*Spec.Description,23,Light,{X+175,Y+55},{510,80},true);
-                TextAt(Tree,Shop,*(TEXT("ItemOwned")+Suffix),*FString::Printf(TEXT("%d 金币　持有 0"),Spec.Price),24,Gold,{X+175,Y+171},{325,40});
+                TextAt(Tree,Shop,*(TEXT("ItemOwned")+Suffix),*FString::Printf(TEXT("%d 金币　持有 0"),static_cast<int32>(Spec.Costs[0].Count)),24,Gold,{X+175,Y+171},{325,40});
                 ButtonAt(Tree,Shop,Buttons[I],TEXT("购买"),{X+500,Y+158},{184,55},Teal,Light);
             }
             Slot(Shop,Panel(Tree,TEXT("SkinBG"),Plain),{0,0},{35,597},{1440,151});
@@ -1267,7 +1269,6 @@ int32 UBeachBuildCommandlet::Main(const FString& Params)
 #endif
     return 0;
 }
-
 
 
 

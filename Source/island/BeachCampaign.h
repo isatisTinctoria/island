@@ -30,16 +30,7 @@ enum class EBeachSupply : uint8
     Count UMETA(Hidden)
 };
 
-struct FBeachSupplySpec
-{
-    FString Name;
-    FString Description;
-    FString Icon;
-    int32 Price;
-};
-
 ISLAND_API FName BeachEnemyConfigId(EBeachEnemyKind Kind);
-ISLAND_API const FBeachSupplySpec& BeachSupplySpec(EBeachSupply Supply);
 ISLAND_API UTexture2D* BeachIcon(const FString& Name);
 ISLAND_API void BeachSeatedPose(UPoseableMeshComponent* Rider);
 
