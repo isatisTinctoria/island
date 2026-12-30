@@ -72,9 +72,9 @@ namespace
         return LoadObject<T>(nullptr,*Path);
     }
 
-    void ApplyImportedTransform(USceneComponent* Component,USceneComponent* Root)
+    void ApplyImportedTransform(USceneComponent* Component,USceneComponent* InRoot)
     {
-        Component->SetupAttachment(Root);
+        Component->SetupAttachment(InRoot);
         Component->SetRelativeLocation(BalloonOrientation.RotateVector(-BalloonSourceOrigin*BalloonScale));
         Component->SetRelativeRotation(BalloonOrientation);
         Component->SetRelativeScale3D(FVector(BalloonScale));
@@ -1254,4 +1254,3 @@ int32 UBeachRadarWidget::NativePaint(const FPaintArgs& Args,const FGeometry& Geo
     FSlateDrawElement::MakeLines(DrawElements,Layer+7,Geometry.ToPaintGeometry(),TArray<FVector2D>{Center+Aim*6,Center+Aim*16},ESlateDrawEffect::None,FLinearColor(.4f,1,.6f,1),true,2);
     return Layer+7;
 }
-

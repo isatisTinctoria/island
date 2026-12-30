@@ -9,6 +9,9 @@
 #include "Config/BeachSupplyConfig.h"
 #include "Config/BeachTurretConfig.h"
 #include "Config/BeachTimerConfig.h"
+#include "Config/BeachProfileDefaultsConfig.h"
+#include "Config/BeachResourceConfig.h"
+#include "Config/BeachVanityConfig.h"
 #include "Data/BeachCacheData.h"
 #include "Data/BeachCampaignDataHandler.h"
 #include "Data/BeachDataHandler.h"
@@ -17,10 +20,13 @@
 #include "Data/BeachSupplyDataHandler.h"
 #include "Data/BeachTurretDataHandler.h"
 #include "Data/BeachTimerDataHandler.h"
+#include "Data/BeachResourceDataHandler.h"
+#include "Data/BeachVanityDataHandler.h"
 #include "Misc/AutomationTest.h"
 #include "Presentation/BeachSpawnPresentationConfig.h"
 #include "Presentation/BeachSupplyPresentationConfig.h"
 #include "Presentation/BeachEnemyPresentationConfig.h"
+#include "Reward/BeachRewardService.h"
 #include "Storage/BeachStorageManager.h"
 #include "Time/BeachDateTime.h"
 #include "Time/BeachSessionClock.h"
@@ -940,6 +946,120 @@ bool FBeachTimerDataTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Destroyed event is broadcast during handler sweeps"), DestroyedEvents, 1);
     TestEqual(TEXT("All timers are released"), Handler.NumActiveData(), 0);
     TestTrue(TEXT("Timer handler can deinitialize after sweep"), Handler.Deinitialize());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachResourceSystemTest,
+    "Beach.Framework.ResourceSystem",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachResourceSystemTest::RunTest(const FString& Parameters)
+{
+    const TUniquePtr<FBeachProfileDefaultsConfig> Defaults = FBeachProfileDefaultsConfig::CreateDefaultConfig();
+    const TUniquePtr<FBeachResourceConfig> ResourceConfig = FBeachResourceConfig::CreateDefaultConfig();
+    const TUniquePtr<FBeachVanityConfig> VanityConfig = FBeachVanityConfig::CreateDefaultConfig();
+    TBeachResourceDataHandler ResourceHandler;
+    TBeachVanityDataHandler VanityHandler;
+    TestTrue(TEXT("Resource handler initializes"), ResourceHandler.Initialize({ResourceConfig.Get()}));
+    TestTrue(TEXT("Vanity handler initializes"), VanityHandler.Initialize({VanityConfig.Get()}));
+    const TBeachDataHandle<TBeachResourceData> Resource = ResourceHandler.CreateData(BeachConfigIds::ResourcePlayer);
+    const TBeachDataHandle<TBeachVanityData> Vanity = VanityHandler.CreateData(BeachConfigIds::VanityPlayer);
+    Resource->InitializeFromDefaults(*Defaults);
+    Vanity->InitializeFromDefaults(*Defaults);
+    TestTrue(TEXT("Default gold is zero"), Resource->Get(BeachResourceKey::Gold) == 0.0);
+    TestTrue(TEXT("Default wine is one"), Resource->Get(BeachResourceKey::SupplyRiceWine) == 1.0);
+    TestTrue(TEXT("Default noodles is one"), Resource->Get(BeachResourceKey::SupplySpicyNoodles) == 1.0);
+    TestTrue(TEXT("Default firestorm is zero"), Resource->Get(BeachResourceKey::SupplyFirestorm) == 0.0);
+    TestTrue(TEXT("Invalid negative spend is rejected"), !Resource->TrySpend(BeachResourceKey::SupplyRiceWine, -1.0));
+    TestTrue(TEXT("Insufficient spend is rejected"), !Resource->TrySpend(BeachResourceKey::Gold, 1.0));
+    TestTrue(TEXT("Valid spend removes stock"), Resource->TrySpend(BeachResourceKey::SupplyRiceWine, 1.0));
+    TestTrue(TEXT("Spent stock is zero"), Resource->Get(BeachResourceKey::SupplyRiceWine) == 0.0);
+    TestTrue(TEXT("Adding gold succeeds"), Resource->TryAdd(BeachResourceKey::Gold, 25.0));
+    TestTrue(TEXT("Gold value is stored"), Resource->Get(BeachResourceKey::Gold) == 25.0);
+    TestTrue(TEXT("Unknown vanity cannot be added as numeric resource"), !Resource->TryAdd(BeachResourceKey::Vanity201, 1.0));
+    const FBeachCacheData ResourceCache = Resource->ToCacheData();
+    FBeachCacheMap ResourceMap;
+    TestTrue(TEXT("Resource cache has values map"), ResourceCache.tryGetMap("values", ResourceMap));
+    TestTrue(TEXT("Resource cache stores gold"), ResourceMap.find("1") != ResourceMap.end());
+
+    TestEqual(TEXT("Default vanity is locked"), Vanity->GetStatus(BeachResourceKey::Vanity201), FBeachVanityStatus::Lock);
+    TestTrue(TEXT("Grant unlocks vanity"), Vanity->Grant(BeachResourceKey::Vanity201, 1.0));
+    TestEqual(TEXT("Granted vanity is unlocked"), Vanity->GetStatus(BeachResourceKey::Vanity201), FBeachVanityStatus::Unlock);
+    TestFalse(TEXT("Duplicate grant does not change owned state"), Vanity->Grant(BeachResourceKey::Vanity201, 5.0));
+    TestTrue(TEXT("Equip moves unlocked vanity to dress-on"), Vanity->Equip(BeachResourceKey::Vanity201));
+    TestEqual(TEXT("Vanity is dressed"), Vanity->GetStatus(BeachResourceKey::Vanity201), FBeachVanityStatus::DressOn);
+    TestTrue(TEXT("Toggle undresses equipped vanity"), Vanity->Toggle(BeachResourceKey::Vanity201));
+    TestEqual(TEXT("Toggled vanity is unlocked"), Vanity->GetStatus(BeachResourceKey::Vanity201), FBeachVanityStatus::Unlock);
+    TestFalse(TEXT("Locked vanity cannot be equipped"), Vanity->Equip(BeachResourceKey::Vanity201 + 1));
+
+    FBeachRewardList Rewards;
+    Rewards.Add(FBeachReward::Fixed(BeachResourceKey::SupplyRiceWine, 2.0));
+    Rewards.Add(FBeachReward::Fixed(BeachResourceKey::Gold, 10.0));
+    Rewards.Add(FBeachReward::Fixed(BeachResourceKey::Gold, 15.0));
+    TestTrue(TEXT("Concrete rewards merge"), Rewards.Merge());
+    TestEqual(TEXT("Merged reward count"), static_cast<int32>(Rewards.GetRewards().size()), 2);
+    TestTrue(TEXT("Merged reward is sorted"), Rewards.GetRewards()[0].Type == BeachResourceKey::Gold);
+    TestTrue(TEXT("Duplicate keys sum"), Rewards.GetRewards()[0].Count == 25.0);
+
+    FBeachRewardList Templates;
+    Templates.Add(FBeachReward::Random(BeachResourceKey::Gold, 200.0, 500.0));
+    TestFalse(TEXT("Uninstantiated template cannot merge"), Templates.Merge());
+    TBeachRewardService RewardService;
+    RewardService.Bind(Resource.Get(), Vanity.Get());
+    FRandomStream Random(1337);
+    bool bAllRandomGoldInRange = true;
+    for (int32 Index = 0; Index < 64; ++Index)
+    {
+        const FBeachRewardInstantiateResult Instantiated = RewardService.InstantiateRewards(Templates, Random);
+        bAllRandomGoldInRange &= Instantiated.bSuccess && Instantiated.Rewards.GetRewards().size() == 1
+            && Instantiated.Rewards.GetRewards()[0].Type == BeachResourceKey::Gold
+            && Instantiated.Rewards.GetRewards()[0].Count >= 200.0
+            && Instantiated.Rewards.GetRewards()[0].Count <= 500.0;
+    }
+    TestTrue(TEXT("Random gold range is inclusive and instantiated to concrete rewards"), bAllRandomGoldInRange);
+
+    FBeachRewardList Nested;
+    auto NestedLeaf = std::make_shared<FBeachReward>(FBeachReward::Random(BeachResourceKey::NoodleToken, 1.0, 2.0));
+    FBeachReward Lucky;
+    Lucky.LuckyBox.emplace_back(NestedLeaf, 1.0);
+    Nested.Add(Lucky);
+    const FBeachRewardInstantiateResult NestedResult = RewardService.InstantiateRewards(Nested, Random);
+    TestTrue(TEXT("Nested lucky reward instantiates recursively"), NestedResult.bSuccess
+        && NestedResult.Rewards.GetRewards().size() == 1
+        && NestedResult.Rewards.GetRewards()[0].Type == BeachResourceKey::NoodleToken
+        && NestedResult.Rewards.GetRewards()[0].Count >= 1.0);
+
+    auto Cycle = std::make_shared<FBeachReward>();
+    FBeachReward CycleTemplate;
+    CycleTemplate.LuckyBox.emplace_back(Cycle, 1.0);
+    *Cycle = CycleTemplate;
+    FBeachRewardList Cyclic;
+    Cyclic.Add(*Cycle);
+    TestFalse(TEXT("Cyclic lucky reward fails at depth limit"), RewardService.InstantiateRewards(Cyclic, Random, 4).bSuccess);
+
+    FBeachRewardList Claim;
+    Vanity->InitializeFromDefaults(*Defaults);
+    Claim.Add(FBeachReward::Fixed(BeachResourceKey::Gold, 10.0));
+    Claim.Add(FBeachReward::Fixed(BeachResourceKey::SupplyRiceWine, 2.0));
+    Claim.Add(FBeachReward::Fixed(BeachResourceKey::Vanity201, 1.0));
+    const FBeachRewardClaimResult Claimed = RewardService.ClaimRewards(Claim);
+    TestTrue(TEXT("Mixed numeric and vanity rewards claim"), Claimed.bSuccess && Claimed.Granted.GetRewards().size() == 3);
+    TestTrue(TEXT("Gold reward adds gold"), Resource->Get(BeachResourceKey::Gold) == 35.0);
+    TestTrue(TEXT("Supply reward adds stock"), Resource->Get(BeachResourceKey::SupplyRiceWine) == 2.0);
+    TestEqual(TEXT("Vanity reward unlocks vanity"), Vanity->GetStatus(BeachResourceKey::Vanity201), FBeachVanityStatus::Unlock);
+    const FBeachRewardClaimResult Capped = RewardService.ClaimRewards(Claim);
+    TestTrue(TEXT("Already-owned vanity is capped"), Capped.bSuccess && Capped.Capped.GetRewards().size() == 1);
+    TestTrue(TEXT("Capped vanity never exceeds one"), Vanity->GetStatus(BeachResourceKey::Vanity201) == FBeachVanityStatus::Unlock);
+    FBeachRewardList Invalid;
+    Invalid.Add(FBeachReward::Fixed(9999, 1.0));
+    const FBeachRewardClaimResult Rejected = RewardService.ClaimRewards(Invalid);
+    TestFalse(TEXT("Unknown key rejects whole claim"), Rejected.bSuccess);
+
+    ResourceHandler.DestroyAllData();
+    VanityHandler.DestroyAllData();
+    TestTrue(TEXT("Resource handler deinitializes"), ResourceHandler.Deinitialize());
+    TestTrue(TEXT("Vanity handler deinitializes"), VanityHandler.Deinitialize());
     return true;
 }
 

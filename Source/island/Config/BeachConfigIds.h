@@ -9,4 +9,7 @@ namespace BeachConfigIds
     inline const FName CampaignDefault(TEXT("Campaign.Default"));
     inline const FName SupplyBattleBuffs(TEXT("Supply.BattleBuffs"));
     inline const FName TimerRuntime(TEXT("Timer.Runtime"));
+    inline const FName ResourcePlayer(TEXT("Resource.Player"));
+    inline const FName VanityPlayer(TEXT("Vanity.Player"));
+    inline const FName ProfileDefaults(TEXT("Profile.Defaults"));
 }
