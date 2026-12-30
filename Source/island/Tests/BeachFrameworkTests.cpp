@@ -982,6 +982,20 @@ bool FBeachResourceSystemTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Default wine is one"), Resource->Get(BeachResourceKey::SupplyRiceWine) == 1.0);
     TestTrue(TEXT("Default noodles is one"), Resource->Get(BeachResourceKey::SupplySpicyNoodles) == 1.0);
     TestTrue(TEXT("Default firestorm is zero"), Resource->Get(BeachResourceKey::SupplyFirestorm) == 0.0);
+    int32 ChangedType=0;
+    int32 ChangedEvents=0;
+    double ChangedCount=-1.0;
+    const FDelegateHandle ChangedHandle=Resource->OnChangedEvent.AddLambda([&](int32 Type,double Count)
+    {
+        ++ChangedEvents; ChangedType=Type; ChangedCount=Count;
+    });
+    TestTrue(TEXT("Resource event add succeeds"),Resource->TryAdd(BeachResourceKey::NoodleToken,7.0));
+    TestEqual(TEXT("Resource event fires once for a value change"),ChangedEvents,1);
+    TestEqual(TEXT("Resource event payload carries type"),ChangedType,static_cast<int32>(BeachResourceKey::NoodleToken));
+    TestTrue(TEXT("Resource event payload carries the new count"),FMath::IsNearlyEqual(ChangedCount,7.0));
+    Resource->OnChangedEvent.Remove(ChangedHandle);
+    TestTrue(TEXT("Resource event listener removal succeeds"),Resource->TrySpend(BeachResourceKey::NoodleToken,7.0));
+    TestEqual(TEXT("Removed resource listener receives no event"),ChangedEvents,1);
     TestTrue(TEXT("Invalid negative spend is rejected"), !Resource->TrySpend(BeachResourceKey::SupplyRiceWine, -1.0));
     TestTrue(TEXT("Insufficient spend is rejected"), !Resource->TrySpend(BeachResourceKey::Gold, 1.0));
     TestTrue(TEXT("Valid spend removes stock"), Resource->TrySpend(BeachResourceKey::SupplyRiceWine, 1.0));

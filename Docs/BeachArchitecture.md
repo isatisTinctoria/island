@@ -6,8 +6,7 @@ Resource / Vanity / Reward / Shop / TaskStatistics / Bestiary；
 战斗补给、击杀、胜利奖励全部接入新局外服务；
 旧 UBeachProfileSave 与 TravelSession 旧资源 API 已删除；
 商品全部属性在 ShopConfig 配置化；独立 Shop/Bestiary 控制 Widget 按打开/关闭生命周期创建销毁。
-本文后续较早阶段出现的“旧 Profile 仍在使用 / 旧存档未迁移 / 玩家经济暂缓”等描述均为历史背景，
-与最终状态冲突时以本段与文末“最终收尾状态”为准。
+本文描述最终状态；旧 Profile、旧商品目录与 Canvas 战斗 HUD 回退均不再存在。
 
 ## 分层
 
@@ -94,8 +93,8 @@ Source/island/Tests/
 - `FBeachSupplyConfig` 提供蛛网持续时间/射速倍率、狂暴持续时间/射速与伤害
   倍率、米酒治疗量、提示消息持续时间，以及喷火/飞鸟伤害。表现层的
   `FBeachSupplyPresentationConfig` 保存目标半径、施法距离和喷火地面探测范围。
-  商店价格与玩家物资数量仍由旧
-  `FBeachSupplySpec`/`UBeachTravelSession` 管理。
+  商品展示、价格与奖励全部由 `FBeachShopConfig` 定义；玩家物资与货币由
+  `TBeachResourceData` 持久化持有，旧 `FBeachSupplySpec` 已删除。
 - `FBeachEnemyConfig` 除基础数值外，也配置蛛网初始延迟、施放冷却和未找到目标时的
   重试延迟。表现层的 `FBeachEnemyPresentationConfig` 保存接触距离、蛛网射程、
   弹速、寿命与命中余量；蛛网减速持续时间/倍率仍由 SupplyConfig 持有。
@@ -269,8 +268,8 @@ MakeShared<TData>()
   中读取世界或导演的实时表现状态，不再拥有或修改战斗 Data。
 - GameMode 的 `WebUntil/FrenzyUntil/SupplyMessage` 兼容镜像已删除；
   StatusWidget 直接读已绑定的 SupplyData 事件与当前状态。
-- 仍存在的旧边界：Logic 通过 `UBeachTravelSession` 直接处理 `Consume`、
-  `RecordKill`、`AwardNoodles`；这是玩家存档/经济端口尚未决策的部分。
+- Logic 已通过 OutGameSubsystem 处理 `TryConsumeSupply`、`ReportEnemyKilled` 与
+  `ReportVictoryReward`；`UBeachTravelSession` 不再保存或修改资源与玩家档案。
 
 ## 时间模块
 
@@ -357,7 +356,8 @@ MakeShared<TData>()
 
 - HUD/Widget 视觉重构与 Canvas fallback 的即时绘制另行讨论；Intro/Radar 的 Tick
   用于导演/世界实时表现查询，不属于战斗数据轮询。
-- 独立 WBP_Shop/WBP_Bestiary 视觉树资产拆分、序章表现重构与蓝图旧命名统一留待后续。
+- 按已确认范围不再拆独立 WBP_Shop/WBP_Bestiary 视觉树，也不再继续拆 IntroWidget；
+  蓝图旧命名统一属于后续可选资产治理。
 
 ## 验证命令与结果
 
