@@ -822,13 +822,7 @@ void UBeachIntroWidget::Reload(ABeachIntroDirector* InDirector)
     Director=InDirector;
     if (UGameInstance* GameInstance=GetGameInstance())
         IntroOutGame=GameInstance->GetSubsystem<UBeachOutGameSubsystem>();
-    if (IntroOutGame.IsValid())
-    {
-        if (auto* Resource=IntroOutGame->GetResourceData()) IntroResourceHandle=Resource->OnChangedEvent.AddUObject(this,&UBeachIntroWidget::HandleIntroResourceChanged);
-        if (auto* Shop=IntroOutGame->GetShopData()) IntroShopHandle=Shop->OnChangedEvent.AddUObject(this,&UBeachIntroWidget::HandleIntroDataChanged);
-        if (auto* Vanity=IntroOutGame->GetVanityData()) IntroVanityHandle=Vanity->OnChangedEvent.AddUObject(this,&UBeachIntroWidget::HandleIntroVanityChanged);
-        if (auto* Bestiary=IntroOutGame->GetBestiaryData()) IntroBestiaryHandle=Bestiary->OnChangedEvent.AddUObject(this,&UBeachIntroWidget::HandleIntroDataChanged);
-    }
+    IntroOutGame=GetGameInstance()?GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
 }
 void UBeachIntroWidget::UnbindDataEvents()
 {
@@ -851,6 +845,8 @@ void UBeachIntroWidget::HandleIntroVanityChanged(int32 Key,int32 OldStatus,int32
 void UBeachIntroWidget::OnDestroy()
 {
     UnbindDataEvents();
+    if (ShopWidget) { ShopWidget->OnDestroy(); ShopWidget=nullptr; }
+    if (BestiaryWidget) { BestiaryWidget->OnDestroy(); BestiaryWidget=nullptr; }
     Director=nullptr;
     NameField=nullptr;
     AimSlider=nullptr;
@@ -874,11 +870,6 @@ void UBeachIntroWidget::NativeConstruct()
     if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("ShopClose")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::CloseOptions);
     if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("BestiaryButton")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::ShowBestiary);
     if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("BestiaryClose")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::CloseOptions);
-    if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("BuyWine")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::BuyWine);
-    if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("BuySpicy")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::BuySpicy);
-    if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("BuyFire")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::BuyFire);
-    if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("BuyBirds")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::BuyBirds);
-    if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("BuySkin")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::BuySkin);
     if (auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("EndingReturn")))) Button->OnClicked.AddDynamic(this,&UBeachIntroWidget::BackToMenu);
 }
 
@@ -984,6 +975,10 @@ void UBeachIntroWidget::OpenSettings()
 void UBeachIntroWidget::ShowShop()
 {
     bShop=true; bSettings=false; bBestiary=false;
+    if (BestiaryWidget) { BestiaryWidget->OnDestroy(); BestiaryWidget=nullptr; }
+    if (ShopWidget) { ShopWidget->OnDestroy(); ShopWidget=nullptr; }
+    ShopWidget=CreateWidget<UBeachShopWidget>(GetOwningPlayer(),UBeachShopWidget::StaticClass());
+    if (ShopWidget) ShopWidget->Reload(this);
     SetText(TEXT("ShopMessage"),TEXT(""));
     UpdateShopAndBestiary();
     UpdatePresentation();
@@ -991,6 +986,10 @@ void UBeachIntroWidget::ShowShop()
 void UBeachIntroWidget::ShowBestiary()
 {
     bBestiary=true; bShop=false; bSettings=false;
+    if (ShopWidget) { ShopWidget->OnDestroy(); ShopWidget=nullptr; }
+    if (BestiaryWidget) { BestiaryWidget->OnDestroy(); BestiaryWidget=nullptr; }
+    BestiaryWidget=CreateWidget<UBeachBestiaryWidget>(GetOwningPlayer(),UBeachBestiaryWidget::StaticClass());
+    if (BestiaryWidget) BestiaryWidget->Reload(this);
     UpdateShopAndBestiary();
     UpdatePresentation();
 }
@@ -1056,13 +1055,97 @@ void UBeachIntroWidget::UpdateShopAndBestiary()
     }
     SetText(TEXT("BestiaryCount"),FString::Printf(TEXT("%d / %d"),Discovered,static_cast<int32>(EBeachEnemyKind::Count)));
 }
-void UBeachIntroWidget::CloseOptions() { bShop=false; bSettings=false; bBestiary=false; UpdatePresentation(); }
+void UBeachIntroWidget::CloseOptions()
+{
+    if (ShopWidget) { ShopWidget->OnDestroy(); ShopWidget=nullptr; }
+    if (BestiaryWidget) { BestiaryWidget->OnDestroy(); BestiaryWidget=nullptr; }
+    bShop=false; bSettings=false; bBestiary=false; UpdatePresentation();
+}
+void UBeachIntroWidget::ExecuteShopSupply(EBeachSupply Supply) { BuySupply(Supply); }
+void UBeachIntroWidget::ExecuteShopSkin() { BuySkin(); }
+void UBeachIntroWidget::RefreshShopPanel() { if (bShop) UpdateShopAndBestiary(); }
+void UBeachIntroWidget::RefreshBestiaryPanel() { if (bBestiary) UpdateShopAndBestiary(); }
 void UBeachIntroWidget::ChangeSensitivity(float Value)
 {
     if (!Director) return;
     Director->SetSensitivity(.18f+Value*1.02f);
     SetText(TEXT("SensitivityValue"),FString::Printf(TEXT("%.2f"),Director->GetSensitivity()));
 }
+
+bool UBeachShopWidget::Initialize() { return Super::Initialize(); }
+void UBeachShopWidget::Reload(UBeachIntroWidget* InHost)
+{
+    OnDestroy();
+    Host=InHost;
+    if (!Host) return;
+    BuyWineButton=Cast<UButton>(Host->GetWidgetFromName(TEXT("BuyWine")));
+    if (BuyWineButton) BuyWineButton->OnClicked.AddDynamic(this,&UBeachShopWidget::BuyWine);
+    BuySpicyButton=Cast<UButton>(Host->GetWidgetFromName(TEXT("BuySpicy")));
+    if (BuySpicyButton) BuySpicyButton->OnClicked.AddDynamic(this,&UBeachShopWidget::BuySpicy);
+    BuyFireButton=Cast<UButton>(Host->GetWidgetFromName(TEXT("BuyFire")));
+    if (BuyFireButton) BuyFireButton->OnClicked.AddDynamic(this,&UBeachShopWidget::BuyFire);
+    BuyBirdsButton=Cast<UButton>(Host->GetWidgetFromName(TEXT("BuyBirds")));
+    if (BuyBirdsButton) BuyBirdsButton->OnClicked.AddDynamic(this,&UBeachShopWidget::BuyBirds);
+    BuySkinButton=Cast<UButton>(Host->GetWidgetFromName(TEXT("BuySkin")));
+    if (BuySkinButton) BuySkinButton->OnClicked.AddDynamic(this,&UBeachShopWidget::BuySkin);
+    if (UGameInstance* GI=Host->GetGameInstance())
+        if (UBeachOutGameSubsystem* Out=GI->GetSubsystem<UBeachOutGameSubsystem>())
+        {
+            if (auto* Resource=Out->GetResourceData()) ResourceHandle=Resource->OnChangedEvent.AddUObject(this,&UBeachShopWidget::HandleResourceChanged);
+            if (auto* Shop=Out->GetShopData()) ShopHandle=Shop->OnChangedEvent.AddUObject(this,&UBeachShopWidget::HandleShopChanged);
+            if (auto* Vanity=Out->GetVanityData()) VanityHandle=Vanity->OnChangedEvent.AddUObject(this,&UBeachShopWidget::HandleVanityChanged);
+        }
+    Refresh();
+}
+void UBeachShopWidget::OnDestroy()
+{
+    if (UGameInstance* GI=Host?Host->GetGameInstance():nullptr)
+        if (UBeachOutGameSubsystem* Out=GI->GetSubsystem<UBeachOutGameSubsystem>())
+        {
+            if (auto* Resource=Out->GetResourceData(); Resource && ResourceHandle.IsValid()) Resource->OnChangedEvent.Remove(ResourceHandle);
+            if (auto* Shop=Out->GetShopData(); Shop && ShopHandle.IsValid()) Shop->OnChangedEvent.Remove(ShopHandle);
+            if (auto* Vanity=Out->GetVanityData(); Vanity && VanityHandle.IsValid()) Vanity->OnChangedEvent.Remove(VanityHandle);
+        }
+    ResourceHandle.Reset(); ShopHandle.Reset(); VanityHandle.Reset();
+    if (BuyWineButton) BuyWineButton->OnClicked.RemoveDynamic(this,&UBeachShopWidget::BuyWine);
+    if (BuySpicyButton) BuySpicyButton->OnClicked.RemoveDynamic(this,&UBeachShopWidget::BuySpicy);
+    if (BuyFireButton) BuyFireButton->OnClicked.RemoveDynamic(this,&UBeachShopWidget::BuyFire);
+    if (BuyBirdsButton) BuyBirdsButton->OnClicked.RemoveDynamic(this,&UBeachShopWidget::BuyBirds);
+    if (BuySkinButton) BuySkinButton->OnClicked.RemoveDynamic(this,&UBeachShopWidget::BuySkin);
+    BuyWineButton=nullptr; BuySpicyButton=nullptr; BuyFireButton=nullptr; BuyBirdsButton=nullptr; BuySkinButton=nullptr;
+    Host=nullptr;
+}
+void UBeachShopWidget::Refresh() { if (Host) Host->RefreshShopPanel(); }
+void UBeachShopWidget::HandleResourceChanged(int32 Key,double Count) { Refresh(); }
+void UBeachShopWidget::HandleShopChanged() { Refresh(); }
+void UBeachShopWidget::HandleVanityChanged(int32 Key,int32 OldStatus,int32 NewStatus) { Refresh(); }
+void UBeachShopWidget::BuyWine() { if (Host) { Host->ExecuteShopSupply(EBeachSupply::RiceWine); Refresh(); } }
+void UBeachShopWidget::BuySpicy() { if (Host) { Host->ExecuteShopSupply(EBeachSupply::SpicyNoodles); Refresh(); } }
+void UBeachShopWidget::BuyFire() { if (Host) { Host->ExecuteShopSupply(EBeachSupply::Firestorm); Refresh(); } }
+void UBeachShopWidget::BuyBirds() { if (Host) { Host->ExecuteShopSupply(EBeachSupply::Birds); Refresh(); } }
+void UBeachShopWidget::BuySkin() { if (Host) { Host->ExecuteShopSkin(); Refresh(); } }
+
+bool UBeachBestiaryWidget::Initialize() { return Super::Initialize(); }
+void UBeachBestiaryWidget::Reload(UBeachIntroWidget* InHost)
+{
+    OnDestroy();
+    Host=InHost;
+    if (!Host) return;
+    if (UGameInstance* GI=Host->GetGameInstance())
+        if (UBeachOutGameSubsystem* Out=GI->GetSubsystem<UBeachOutGameSubsystem>())
+            if (auto* Bestiary=Out->GetBestiaryData()) BestiaryHandle=Bestiary->OnChangedEvent.AddUObject(this,&UBeachBestiaryWidget::HandleBestiaryChanged);
+    Refresh();
+}
+void UBeachBestiaryWidget::OnDestroy()
+{
+    if (UGameInstance* GI=Host?Host->GetGameInstance():nullptr)
+        if (UBeachOutGameSubsystem* Out=GI->GetSubsystem<UBeachOutGameSubsystem>())
+            if (auto* Bestiary=Out->GetBestiaryData(); Bestiary && BestiaryHandle.IsValid()) Bestiary->OnChangedEvent.Remove(BestiaryHandle);
+    BestiaryHandle.Reset();
+    Host=nullptr;
+}
+void UBeachBestiaryWidget::Refresh() { if (Host) Host->RefreshBestiaryPanel(); }
+void UBeachBestiaryWidget::HandleBestiaryChanged() { Refresh(); }
 
 UBeachRadarWidget::UBeachRadarWidget(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)

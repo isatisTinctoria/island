@@ -157,6 +157,10 @@ public:
     void Reload(ABeachIntroDirector* InDirector);
     void OnDestroy();
     UFUNCTION(BlueprintCallable) void UpdatePresentation();
+    void ExecuteShopSupply(EBeachSupply Supply);
+    void ExecuteShopSkin();
+    void RefreshShopPanel();
+    void RefreshBestiaryPanel();
     UFUNCTION(BlueprintImplementableEvent) void RefreshIntro();
     virtual FReply NativeOnKeyDown(const FGeometry& Geometry,const FKeyEvent& KeyEvent) override;
 
@@ -200,10 +204,56 @@ private:
     FDelegateHandle IntroShopHandle;
     FDelegateHandle IntroVanityHandle;
     FDelegateHandle IntroBestiaryHandle;
+    UPROPERTY() TObjectPtr<class UBeachShopWidget> ShopWidget;
+    UPROPERTY() TObjectPtr<class UBeachBestiaryWidget> BestiaryWidget;
     EBeachIntroPhase PreviousPhase = EBeachIntroPhase::Combat;
     bool bSettings = false;
     bool bShop = false;
     bool bBestiary = false;
+};
+
+UCLASS()
+class ISLAND_API UBeachShopWidget : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    virtual bool Initialize() override;
+    void Reload(class UBeachIntroWidget* InHost);
+    void OnDestroy();
+private:
+    UFUNCTION() void BuyWine();
+    UFUNCTION() void BuySpicy();
+    UFUNCTION() void BuyFire();
+    UFUNCTION() void BuyBirds();
+    UFUNCTION() void BuySkin();
+    void HandleResourceChanged(int32 Key,double Count);
+    void HandleShopChanged();
+    void HandleVanityChanged(int32 Key,int32 OldStatus,int32 NewStatus);
+    void Refresh();
+    UPROPERTY() TObjectPtr<class UBeachIntroWidget> Host;
+    UPROPERTY() TObjectPtr<UButton> BuyWineButton;
+    UPROPERTY() TObjectPtr<UButton> BuySpicyButton;
+    UPROPERTY() TObjectPtr<UButton> BuyFireButton;
+    UPROPERTY() TObjectPtr<UButton> BuyBirdsButton;
+    UPROPERTY() TObjectPtr<UButton> BuySkinButton;
+    FDelegateHandle ResourceHandle;
+    FDelegateHandle ShopHandle;
+    FDelegateHandle VanityHandle;
+};
+
+UCLASS()
+class ISLAND_API UBeachBestiaryWidget : public UUserWidget
+{
+    GENERATED_BODY()
+public:
+    virtual bool Initialize() override;
+    void Reload(class UBeachIntroWidget* InHost);
+    void OnDestroy();
+private:
+    void HandleBestiaryChanged();
+    void Refresh();
+    UPROPERTY() TObjectPtr<class UBeachIntroWidget> Host;
+    FDelegateHandle BestiaryHandle;
 };
 
 UCLASS(Blueprintable)
