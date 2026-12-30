@@ -8,6 +8,11 @@
 #include "Config/BeachProjectileConfig.h"
 #include "Config/BeachSupplyConfig.h"
 #include "Config/BeachTimerConfig.h"
+#include "Config/BeachResourceConfig.h"
+#include "Config/BeachVanityConfig.h"
+#include "Config/BeachProfileDefaultsConfig.h"
+#include "Config/BeachBestiaryConfig.h"
+#include "Config/BeachShopConfig.h"
 #include "Config/BeachTurretConfig.h"
 #include "Time/BeachSessionClock.h"
 #include "BeachDataSubsystem.generated.h"
@@ -39,6 +44,11 @@ public:
     const FBeachCampaignConfig* GetCampaignConfig() const { return CampaignConfig; }
     const FBeachSupplyConfig* GetSupplyConfig() const { return SupplyConfig; }
     const FBeachTimerConfig* GetTimerConfig() const { return TimerConfig; }
+    const FBeachResourceConfig* GetResourceConfig() const { return ResourceConfig; }
+    const FBeachVanityConfig* GetVanityConfig() const { return VanityConfig; }
+    const FBeachProfileDefaultsConfig* GetProfileDefaultsConfig() const { return ProfileDefaultsConfig; }
+    const FBeachBestiaryConfig* GetBestiaryConfig() const { return BestiaryConfig; }
+    const FBeachShopConfig* GetShopConfig() const { return ShopConfig; }
     const IBeachTimeProvider* GetTimeProvider() const { return SessionClock.Get(); }
 
     const FBeachConfig* FindConfig(FName ConfigId) const;
@@ -58,6 +68,11 @@ private:
     const FBeachCampaignConfig* CampaignConfig = nullptr;
     const FBeachSupplyConfig* SupplyConfig = nullptr;
     const FBeachTimerConfig* TimerConfig = nullptr;
+    const FBeachResourceConfig* ResourceConfig = nullptr;
+    const FBeachVanityConfig* VanityConfig = nullptr;
+    const FBeachProfileDefaultsConfig* ProfileDefaultsConfig = nullptr;
+    const FBeachBestiaryConfig* BestiaryConfig = nullptr;
+    const FBeachShopConfig* ShopConfig = nullptr;
     TUniquePtr<FBeachSessionClock> SessionClock;
     bool bReady = false;
 };

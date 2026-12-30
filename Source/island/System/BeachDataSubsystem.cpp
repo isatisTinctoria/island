@@ -14,6 +14,11 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     CampaignConfig = nullptr;
     SupplyConfig = nullptr;
     TimerConfig = nullptr;
+    ResourceConfig = nullptr;
+    VanityConfig = nullptr;
+    ProfileDefaultsConfig = nullptr;
+    BestiaryConfig = nullptr;
+    ShopConfig = nullptr;
     SessionClock.Reset();
 
 
@@ -55,6 +60,22 @@ void UBeachDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     TimerConfig = TimerConfigObject.Get();
     Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(TimerConfigObject)));
 
+    TUniquePtr<FBeachResourceConfig> ResourceConfigObject = FBeachResourceConfig::CreateDefaultConfig();
+    ResourceConfig = ResourceConfigObject.Get();
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(ResourceConfigObject)));
+    TUniquePtr<FBeachVanityConfig> VanityConfigObject = FBeachVanityConfig::CreateDefaultConfig();
+    VanityConfig = VanityConfigObject.Get();
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(VanityConfigObject)));
+    TUniquePtr<FBeachProfileDefaultsConfig> ProfileDefaultsObject = FBeachProfileDefaultsConfig::CreateDefaultConfig();
+    ProfileDefaultsConfig = ProfileDefaultsObject.Get();
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(ProfileDefaultsObject)));
+    TUniquePtr<FBeachBestiaryConfig> BestiaryConfigObject = FBeachBestiaryConfig::CreateDefaultConfig(EnemyConfigPointers);
+    BestiaryConfig = BestiaryConfigObject.Get();
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(BestiaryConfigObject)));
+    TUniquePtr<FBeachShopConfig> ShopConfigObject = FBeachShopConfig::CreateDefaultConfig();
+    ShopConfig = ShopConfigObject.Get();
+    Configs.Add(TUniquePtr<FBeachConfig>(MoveTemp(ShopConfigObject)));
+
     SessionClock = MakeUnique<FBeachSessionClock>();
 
     bReady = true;
@@ -82,6 +103,11 @@ void UBeachDataSubsystem::Deinitialize()
     CampaignConfig = nullptr;
     SupplyConfig = nullptr;
     TimerConfig = nullptr;
+    ResourceConfig = nullptr;
+    VanityConfig = nullptr;
+    ProfileDefaultsConfig = nullptr;
+    BestiaryConfig = nullptr;
+    ShopConfig = nullptr;
     SessionClock.Reset();
 
     Super::Deinitialize();
