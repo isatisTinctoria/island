@@ -266,14 +266,13 @@ private:
     void HandleStageLandingRequestedEvent();
     void HandleStageFlightRequestedEvent(int32 NextStation);
     void HandleMatchEndedEvent(bool bVictory);
-    bool FindGroundSpawn(const APawn* Pawn,float ForwardDistance,float Lateral,float Radius,float HalfHeight,const AActor* Ignore,FVector& Result) const;
     FDelegateHandle EnemySpawnRequestedHandle;
     FDelegateHandle AreaSkillRequestedHandle;
     FDelegateHandle EnemyWebCastRequestedHandle;
     FDelegateHandle StageLandingRequestedHandle;
     FDelegateHandle StageFlightRequestedHandle;
     FDelegateHandle MatchEndedHandle;
-    int32 PresentationSpawnIndex=0;
+    class FBeachEnemySpawnPresenter* SpawnPresenter=nullptr;
     float CombatStartTime = 0;
     UPROPERTY() TObjectPtr<class ABeachIntroDirector> IntroDirector;
     void InitializeIntro();
