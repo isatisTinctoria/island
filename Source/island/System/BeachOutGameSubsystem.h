@@ -11,6 +11,7 @@
 #include "Reward/BeachRewardService.h"
 #include "Resource/BeachTaskStatistics.h"
 #include "System/BeachDataSubsystem.h"
+#include "Storage/BeachStorageManager.h"
 #include "BeachOutGameSubsystem.generated.h"
 
 /**
@@ -38,12 +39,17 @@ public:
     bool TryConsumeSupply(EBeachSupply Supply);
     void ReportEnemyKilled(EBeachEnemyKind Kind, double Count = 1.0);
     bool ReportVictoryReward();
+    FBeachPurchaseResult PurchaseProduct(FName ProductId);
+    bool ExecuteShopAction(FName ProductId);
+    bool SaveAll();
 
 private:
     void ResetRuntime();
     const FBeachEnemyConfig* FindEnemyConfig(EBeachEnemyKind Kind) const;
 
     UPROPERTY() TObjectPtr<UBeachDataSubsystem> ConfigSubsystem;
+    class FBeachSaveGameBackend* Backend = nullptr;
+    TUniquePtr<FBeachStorageManager> StorageManager;
     TUniquePtr<TBeachResourceDataHandler> ResourceHandler;
     TUniquePtr<TBeachVanityDataHandler> VanityHandler;
     TUniquePtr<TBeachShopDataHandler> ShopHandler;

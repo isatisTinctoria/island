@@ -2,6 +2,15 @@
 #include "BeachCampaign.h"
 #include "Config/BeachConfigIds.h"
 #include "Resource/BeachResourceKeys.h"
+#include "Storage/BeachSaveGameBackend.h"
+
+namespace
+{
+    const FGuid ResourceGuid(0x10000001, 0xA1000001, 0xB1000001, 0xC1000001);
+    const FGuid VanityGuid(0x10000002, 0xA1000002, 0xB1000002, 0xC1000002);
+    const FGuid ShopGuid(0x10000003, 0xA1000003, 0xB1000003, 0xC1000003);
+    const FGuid BestiaryGuid(0x10000004, 0xA1000004, 0xB1000004, 0xC1000004);
+}
 
 void UBeachOutGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -27,21 +36,37 @@ void UBeachOutGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         ResetRuntime();
         return;
     }
-    ResourceData = ResourceHandler->CreateData(BeachConfigIds::ResourcePlayer);
-    VanityData = VanityHandler->CreateData(BeachConfigIds::VanityPlayer);
-    ShopData = ShopHandler->CreateData(BeachConfigIds::ShopDefault);
-    BestiaryData = BestiaryHandler->CreateData(BeachConfigIds::BestiaryDefault);
+    Backend = new FBeachSaveGameBackend(TEXT("BeachOutGame_V1"));
+    StorageManager = MakeUnique<FBeachStorageManager>();
+    if (!StorageManager->Initialize(Backend))
+    {
+        ResetRuntime();
+        return;
+    }
+    ResourceData = ResourceHandler->CreateData(BeachConfigIds::ResourcePlayer, ResourceGuid);
+    VanityData = VanityHandler->CreateData(BeachConfigIds::VanityPlayer, VanityGuid);
+    ShopData = ShopHandler->CreateData(BeachConfigIds::ShopDefault, ShopGuid);
+    BestiaryData = BestiaryHandler->CreateData(BeachConfigIds::BestiaryDefault, BestiaryGuid);
     if (!ResourceData.IsValid() || !VanityData.IsValid() || !ShopData.IsValid() || !BestiaryData.IsValid())
     {
         ResetRuntime();
         return;
     }
-    ResourceData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig());
-    VanityData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig());
+    FBeachCacheData Cache;
+    bool bNewSave = false;
+    if (StorageManager->TryGetCache(ResourceGuid, Cache)) ResourceData->ReloadData(Cache);
+    else { ResourceData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig()); bNewSave = true; }
+    if (StorageManager->TryGetCache(VanityGuid, Cache)) VanityData->ReloadData(Cache);
+    else { VanityData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig()); bNewSave = true; }
+    if (StorageManager->TryGetCache(ShopGuid, Cache)) ShopData->ReloadData(Cache);
+    else bNewSave = true;
+    if (StorageManager->TryGetCache(BestiaryGuid, Cache)) BestiaryData->ReloadData(Cache);
+    else bNewSave = true;
     RewardService.Bind(ResourceData.Pin().Get(), VanityData.Pin().Get());
     BestiaryLogic.Bind(BestiaryData.Pin().Get(), &Statistics);
     ShopLogic.Bind(ShopData.Pin().Get(), ResourceData.Pin().Get(), VanityData.Pin().Get(), &RewardService);
     bReady = true;
+    if (bNewSave) SaveAll();
 }
 
 void UBeachOutGameSubsystem::Deinitialize()
@@ -54,6 +79,14 @@ void UBeachOutGameSubsystem::Deinitialize()
 void UBeachOutGameSubsystem::ResetRuntime()
 {
     bReady = false;
+    if (StorageManager.IsValid() && StorageManager->IsInitialized())
+    {
+        if (StorageManager->IsDirtyForDisk()) StorageManager->FlushToDisk();
+        StorageManager->Shutdown();
+    }
+    StorageManager.Reset();
+    delete Backend;
+    Backend = nullptr;
     BestiaryLogic.Unbind();
     RewardService.Bind(nullptr, nullptr);
     ShopLogic.Bind(nullptr, nullptr, nullptr, nullptr);
@@ -90,7 +123,9 @@ bool UBeachOutGameSubsystem::TryConsumeSupply(EBeachSupply Supply)
 {
     if (!bReady || !ResourceData.IsValid()) return false;
     const int32 Key = static_cast<int32>(BeachResourceKey::SupplyRiceWine) + static_cast<int32>(Supply);
-    return ResourceData->TrySpend(Key, 1.0);
+    const bool bSpent = ResourceData->TrySpend(Key, 1.0);
+    if (bSpent) SaveAll();
+    return bSpent;
 }
 
 void UBeachOutGameSubsystem::ReportEnemyKilled(EBeachEnemyKind Kind, double Count)
@@ -103,6 +138,7 @@ void UBeachOutGameSubsystem::ReportEnemyKilled(EBeachEnemyKind Kind, double Coun
         RewardService.ClaimRewards(Rewards);
     }
     Statistics.ReportEnemyKilled(Kind, Count);
+    SaveAll();
 }
 
 bool UBeachOutGameSubsystem::ReportVictoryReward()
@@ -110,5 +146,33 @@ bool UBeachOutGameSubsystem::ReportVictoryReward()
     if (!bReady || !ResourceData.IsValid()) return false;
     FBeachRewardList Rewards;
     Rewards.Add(FBeachReward::Fixed(BeachResourceKey::NoodleToken, 1.0));
-    return RewardService.ClaimRewards(Rewards).bSuccess;
+    const bool bGranted = RewardService.ClaimRewards(Rewards).bSuccess;
+    if (bGranted) SaveAll();
+    return bGranted;
+}
+
+bool UBeachOutGameSubsystem::SaveAll()
+{
+    if (!bReady || !StorageManager.IsValid() || !ResourceData.IsValid() || !VanityData.IsValid() || !ShopData.IsValid() || !BestiaryData.IsValid())
+        return false;
+    StorageManager->QueueData(FName(TEXT("OutGame.Resource")), *ResourceData.Pin());
+    StorageManager->QueueData(FName(TEXT("OutGame.Vanity")), *VanityData.Pin());
+    StorageManager->QueueData(FName(TEXT("OutGame.Shop")), *ShopData.Pin());
+    StorageManager->QueueData(FName(TEXT("OutGame.Bestiary")), *BestiaryData.Pin());
+    StorageManager->EndFrame();
+    return StorageManager->FlushToDisk();
+}
+
+FBeachPurchaseResult UBeachOutGameSubsystem::PurchaseProduct(FName ProductId)
+{
+    const FBeachPurchaseResult Result = ShopLogic.Purchase(ProductId);
+    if (Result.bSuccess) SaveAll();
+    return Result;
+}
+
+bool UBeachOutGameSubsystem::ExecuteShopAction(FName ProductId)
+{
+    const bool bChanged = ShopLogic.ExecuteAction(ProductId);
+    if (bChanged) SaveAll();
+    return bChanged;
 }
