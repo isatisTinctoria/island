@@ -376,3 +376,39 @@ MakeShared<TData>()
 - UI 取消每帧时间事件、恢复 Tick 读取后，同时启用 `-BeachWebHitTest` 与
   `-BeachTimerPauseTest` 复测通过：`WEB_SHOT_HIT`、暂停计时断言、3 次补给均正常，
   0 错误；之后 `-BeachDemo` 仍为 83 击杀、100 生命、0 错误。
+
+## 局外资源系统
+
+- `Resource/BeachResourceKeys.h`：稳定的数值资源静态 key（货币、消耗品、装扮 key）。
+- `TBeachResourceData`：`unordered_map<int,double>` 数值资源表，提供 Get/TryAdd/TrySpend/SetValue、
+  ProfileDefaultsConfig 初始化、CacheData 序列化和资源变化事件。
+- `TBeachVanityData`：独立 `unordered_map<int,int>`，状态为 Lock/Unlock/DressOn；
+  领取装扮封顶一次，装备槽互斥，支持 Grant/Equip/Unequip/Toggle。
+- `Reward`：固定 count、随机范围盒、加权幸运盒及递归子奖励；`FBeachRewardList`
+  提供 Add/Sort/Merge；`TBeachRewardService` 提供 InstantiateRewards/ValidateClaim/ClaimRewards，
+  按资源 key 路由到 Resource 或 Vanity，未知/非法奖励整批拒绝，已拥有装扮返回 Capped。
+- `TBeachTaskStatisticsService` 是无状态中转：接收各模块事实事件后统一广播一个
+  `FBeachStatParameter{Type,SubType,Count}`；不计数、不持久化。`TBeachBestiaryLogic`
+  是消费者，过滤 KillEnemy 后自行累加到独立持久化 `TBeachBestiaryData`。
+- `FBeachShopConfig` 定义商品价格/奖励/限购/自动装备；`TBeachShopData` 从配置物化商品并保存
+  PurchaseCounts，是 UI 唯一读模型；`TBeachShopLogic` 负责预校验、扣费、
+  RewardService 发放、AutoEquip、计数和 Action 刷新。
+- `UBeachOutGameSubsystem` 是 GameInstance 级长期所有者，持有 Resource/Vanity/Shop/Bestiary
+  Handlers/Data、Reward/Statistics/BestiaryLogic/ShopLogic 与 StorageManager。
+  新档由 `FBeachProfileDefaultsConfig` 初始化；无旧存档迁移。
+- 持久化：`UBeachProfileSaveGame`（独立 version 1）与 `FBeachSaveGameBackend` 实现
+  `IBeachStorageBackend`，经 StorageManager 以固定 GUID 读写四个长期 Data；
+  成功事务后统一 Queue/EndFrame/Flush，关闭时兜底保存。
+- 战斗接入：Logic 不再使用 `UBeachTravelSession` 资源 API；
+  补给消耗走 OutGameSubsystem::TryConsumeSupply（Resource.TrySpend）；
+  击杀走 ReportEnemyKilled（EnemyConfig GoldReward → RewardService + KillEnemy 统计）；
+  胜利走 ReportVictoryReward（NoodleToken Reward）。
+- 旧 `UBeachProfileSave` 及其 Gold/Noodles/Supplies/EnemyKills/bSkin 字段与
+  TravelSession 的 LoadProfile/SaveProfile/Purchase/Consume/RecordKill/AwardNoodles/
+  ExchangeSkin/ToggleSkin 已删除；TravelSession 仅保留 Username/AimSensitivity/跳转标志。
+- StatusWidget 资源标签已改订阅 ResourceData；IntroWidget 的商店/图鉴/皮肤按钮与
+  皮肤外观已改读新 ShopData/BestiaryData/VanityData/ResourceData。
+- 当前 UI 仍有 IntroWidget 内嵌的商店/图鉴面板，独立临时生命周期 ShopWidget/BestiaryWidget
+  尚未实现；这是局外收尾最后的主要结构项。
+- 验证：编译成功；13 项自动化通过；`-BeachCampaignUITest` 购买/图鉴/皮肤/3 次补给通过；
+  完整 `-BeachDemo` 通过：`victory=1 kills=83 health=100`、`spawns=83`、0 错误。
