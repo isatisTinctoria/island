@@ -7,14 +7,7 @@
 
 #include <type_traits>
 
-/**
- * Sole strong owner of one module's runtime data.
- *
- * CreateData allocates the object, initializes it and returns only a weak
- * handle. Callers never receive ownership. DestroyData is the only normal
- * release path: it publishes OnDestroy events while a temporary strong
- * reference is held, then releases that reference and the GUID registry entry.
- */
+/** 一个模块运行时数据的唯一强拥有者。CreateData 分配并初始化对象，只返回弱句柄，调用方绝不获得所有权。DestroyData 是唯一正常释放路径：持有临时强引用时发布 OnDestroy 事件，随后释放引用及 GUID 注册项。 */
 template <class TData>
 class TBeachDataHandler
 {
@@ -56,10 +49,7 @@ public:
         return true;
     }
 
-    /**
-     * Deinitialize refuses to discard active data. The owning logic layer must
-     * destroy its data first so OnDestroy events and GUID cleanup cannot be lost.
-     */
+    /** Deinitialize 会拒绝丢弃仍活动的数据；所属逻辑层必须先销毁数据，避免丢失 OnDestroy 事件和 GUID 清理。 */
     bool Deinitialize()
     {
         if (OwnedData.Num() != 0)
@@ -99,9 +89,7 @@ public:
         return Result;
     }
 
-    /**
-     * Creates and loads data, owned exclusively by this handler.
-     */
+    /** 创建并加载数据，只由此 Handler 拥有。 */
     TBeachDataHandle<TData> CreateData(
         FName ConfigId,
         const FGuid& RequestedGuid = FGuid(),
@@ -143,10 +131,7 @@ public:
         return Found;
     }
 
-    /**
-     * Mutable access is for the owning logic layer. Presentation receives only
-     * TWeakPtr<const TData> and must mutate through logic commands.
-     */
+    /** 可变访问仅供所属逻辑层使用；表现层只接收 TWeakPtr<const TData>，必须通过逻辑命令修改。 */
     TSharedPtr<TData> FindMutableData(const FGuid& DataGuid)
     {
         return OwnedData.FindRef(DataGuid);
@@ -184,9 +169,9 @@ public:
             return false;
         }
 
-        // Remove the registry entry first so a re-entrant DestroyData call from
-        // an OnDestroy listener is rejected. The local strong reference keeps
-        // the object and weak handles valid until OnDestroy returns.
+        // 先移除注册项，以便拒绝来自
+        // 监听者的重入调用会被拒绝。本地强引用保证
+        // 对象和弱句柄在 OnDestroy 返回前保持有效。
         StrongData->OnDestroy();
         StrongData.Reset();
         return true;

@@ -44,14 +44,14 @@ struct FBeachShopItemData
 
 DECLARE_MULTICAST_DELEGATE(FBeachShopChangedEvent);
 
-/** Session-lived read model: Config materialized here, UI never reads Config or other Data. */
+/** 会话级读模型：配置在此物化，UI 不直接读取 Config 或其他 Data。 */
 class TBeachShopData final : public TBeachData<FBeachShopConfig>
 {
     using Base = TBeachData<FBeachShopConfig>;
 
 public:
     const std::vector<FBeachShopItemData>& GetItems() const { return items; }
-    /** Mutation is restricted to the owning ShopLogic refresh path. */
+    /** 仅允许所属 ShopLogic 的刷新路径修改。 */
     std::vector<FBeachShopItemData>& GetMutableItems() { return items; }
     FBeachShopItemData* FindMutable(FName ProductId);
     const FBeachShopItemData* Find(FName ProductId) const;

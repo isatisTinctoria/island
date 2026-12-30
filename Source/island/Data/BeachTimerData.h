@@ -6,11 +6,7 @@
 #include "Data/BeachDataHandle.h"
 #include "Time/BeachDateTime.h"
 
-/**
- * One running duration. Only the DataHandler updates it and decides when it is
- * destroyed; this object merely exposes derived time values and broadcasts the
- * inherited OnDestroyedEvent from OnDestroy().
- */
+/** 一个运行中的时长。只有 DataHandler 更新它并决定何时销毁；本对象只暴露派生时间值，并在 OnDestroy() 中广播继承的 OnDestroyedEvent。 */
 class TBeachTimerData final : public TBeachData<FBeachTimerConfig>
 {
     using Base = TBeachData<FBeachTimerConfig>;
@@ -79,7 +75,7 @@ public:
         const FBeachDateTime Remaining = endTime - currentTime;
         return Remaining.IsNegative() ? FBeachDateTime() : Remaining;
     }
-    /** Wall-clock span since original begin, including pauses and excluding extensions' pause shifts. */
+    /** 自最初开始以来的墙钟跨度，包含暂停时间，不包含延长调整造成的暂停偏移。 */
     FBeachDateTime GetWallElapsedTime() const
     {
         const FBeachDateTime Elapsed = currentTime - GetOriginalBeginTime();

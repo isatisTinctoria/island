@@ -5,10 +5,7 @@
 #include "Config/BeachEnemyConfig.h"
 #include "Time/BeachDateTime.h"
 
-/**
- * One ordered block in a wave recipe. The pointer may only refer to another
- * config; nullptr is rejected by campaign validation/build helpers.
- */
+/** 波次配方中的一个有序区块。指针只能指向其他配置；nullptr 会被战役校验/构建辅助函数拒绝。 */
 struct FBeachSpawnGroupConfig
 {
     FBeachSpawnGroupConfig(const FBeachEnemyConfig* InEnemyConfig, int32 InCount)
@@ -21,9 +18,7 @@ struct FBeachSpawnGroupConfig
     const int32 Count;
 };
 
-/**
- * Complete recipe and tuning for one ground or air wave.
- */
+/** 一个地面或空中波次的完整配方与参数。 */
 struct FBeachWaveConfig
 {
     FBeachWaveConfig(
@@ -57,9 +52,7 @@ struct FBeachWaveConfig
     const TArray<FBeachSpawnGroupConfig> SpawnGroups;
 };
 
-/**
- * Ground and air waves belonging to one stage.
- */
+/** 属于一个阶段的地面与空中波次。 */
 struct FBeachStageConfig
 {
     FBeachStageConfig(int32 InStage, TArray<FBeachWaveConfig> InGroundWaves, TArray<FBeachWaveConfig> InAirWaves)
@@ -74,10 +67,7 @@ struct FBeachStageConfig
     const TArray<FBeachWaveConfig> AirWaves;
 };
 
-/**
- * Immutable rules for one in-level defence run. Wave recipes are explicit
- * data; LogicCluster only executes them.
- */
+/** 一次关卡内防御运行的不可变规则。波次配方是显式数据，LogicCluster 只负责执行。 */
 class FBeachCampaignConfig : public FBeachConfig
 {
 public:

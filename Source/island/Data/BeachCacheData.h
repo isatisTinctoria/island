@@ -13,13 +13,7 @@ struct FBeachCacheValue;
 using FBeachCacheArray = std::vector<FBeachCacheValue>;
 using FBeachCacheMap = std::unordered_map<std::string, FBeachCacheValue>;
 
-/**
- * One explicitly typed value in a cache.
- *
- * The value set is closed on purpose: persistence only has to encode these
- * alternatives. Nested arrays and maps give composite values without storing
- * arbitrary C++ objects or runtime pointers.
- */
+/** 缓存中的一个显式类型值。值类型集合有意保持封闭，持久化只需编码这些分支；嵌套数组和映射用于表达复合值，不保存任意 C++ 对象或运行时指针。 */
 struct FBeachCacheValue
 {
     using Storage = std::variant<
@@ -48,13 +42,7 @@ struct FBeachCacheValue
     FBeachCacheValue(FBeachCacheMap InValue);
 };
 
-/**
- * Typed value store used only as a data load/export staging area.
- *
- * Runtime fields stay authoritative on the owning Data object. Missing keys
- * and wrong value types never throw; checked getters report failure while the
- * convenience getters return the supplied default.
- */
+/** 只用于数据加载/导出暂存的有类型值存储。运行时字段始终以所属 Data 对象为准。缺失键和错误类型不抛异常：检查式读取报告失败，便捷读取返回指定默认值。 */
 class FBeachCacheData
 {
 public:

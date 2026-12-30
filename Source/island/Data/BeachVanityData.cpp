@@ -32,7 +32,7 @@ bool TBeachVanityData::Equip(int32 Key)
     {
         return false;
     }
-    // One global vanity slot: any other DressOn returns to Unlock.
+    // 全局只有一个装扮槽：其他已穿戴项会回到已解锁状态。
     bool bChanged = false;
     for (auto& Pair : statuses)
     {

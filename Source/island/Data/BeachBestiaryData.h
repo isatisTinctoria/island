@@ -17,7 +17,7 @@ struct FBeachBestiaryEntryData
     bool bUnlocked = false;
 };
 
-/** Long-lived bestiary projection; owns its own persisted kill counts. */
+/** 长期存活图鉴投影，自行持有持久化的击杀数量。 */
 class TBeachBestiaryData final : public TBeachData<FBeachBestiaryConfig>
 {
     using Base = TBeachData<FBeachBestiaryConfig>;

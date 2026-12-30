@@ -2,13 +2,7 @@
 
 #include "CoreMinimal.h"
 
-/**
- * Pure C++ time value with year as its highest calendar component and
- * millisecond precision. The same type stores absolute UTC timestamps and
- * signed durations; arithmetic is linear elapsed-time arithmetic.
- *
- * The canonical value is milliseconds since 0001-01-01 00:00:00.
- */
+/** 纯 C++ 时间值：以年为最高日历分量、毫秒精度。同一类型既保存 UTC 绝对时间戳，也保存带符号时长；算术采用线性流逝时间。规范值为自 0001-01-01 00:00:00 起的毫秒数。 */
 struct FBeachDateTime
 {
 public:
@@ -32,12 +26,12 @@ public:
     int64 toSecond() const { return Milliseconds / 1000; }
     double toDouble() const { return static_cast<double>(Milliseconds) / 1000.0; }
 
-    /** Chinese duration text for UI, for example "1时02分03.456秒". */
+    /** 供 UI 使用的中文时长文本，例如“1时02分03.456秒”。 */
     FString toString() const;
-    /** Calendar display text for an absolute UTC timestamp. */
+    /** 绝对 UTC 时间戳的日历显示文本。 */
     FString toDateTimeString() const;
 
-    /** True for calendar timestamps; duration values may also be inspected by components. */
+    /** 日历时间戳为 true；时长值也可由各分量检查。 */
     bool IsValidCalendarTime() const { return Milliseconds >= 0; }
     int32 GetYear() const;
     int32 GetMonth() const;

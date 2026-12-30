@@ -3,7 +3,7 @@
 #include "Data/BeachBestiaryData.h"
 #include "Resource/BeachTaskStatistics.h"
 
-/** Long-lived listener: the bestiary is one projection of stat events. */
+/** 长期存活的监听者：图鉴是统计事件的一种投影。 */
 class TBeachBestiaryLogic final
 {
 public:

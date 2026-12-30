@@ -2,10 +2,7 @@
 
 #include "CoreMinimal.h"
 
-/**
- * Presentation-owned aim/range/query tuning for supply-triggered area skills.
- * Damage, buff duration and economy values remain in logic configs.
- */
+/** 表现层拥有的补给范围技能瞄准、距离与查询参数；伤害、增益时长和经济数值仍属于逻辑配置。 */
 struct FBeachSupplyPresentationConfig
 {
     const float FirestormTargetRadius = 780.f;

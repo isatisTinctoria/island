@@ -17,7 +17,7 @@ struct FBeachInitialVanity
     int32 Status = 0;
 };
 
-/** Immutable defaults used only when no compatible new-format save exists. */
+/** 仅在没有兼容的新格式存档时使用的不可变默认值。 */
 class FBeachProfileDefaultsConfig final : public FBeachConfig
 {
 public:

@@ -5,13 +5,13 @@
 
 #include <vector>
 
-/** Ordered reward collection. Sort/merge operate only on concrete rewards. */
+/** 有序奖励集合；排序/合并只处理具体奖励。 */
 class FBeachRewardList
 {
 public:
     void Add(FBeachReward Reward) { Rewards.push_back(MoveTemp(Reward)); }
     void Sort();
-    /** Returns false when a template/negative reward remains; leaves the list unchanged on failure. */
+    /** 仍含模板或负数奖励时返回 false；失败时保持列表不变。 */
     bool Merge();
     bool IsConcrete() const;
     bool IsEmpty() const { return Rewards.empty(); }

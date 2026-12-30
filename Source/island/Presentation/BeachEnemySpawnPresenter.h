@@ -7,7 +7,7 @@ class ABeachEnemy;
 class APawn;
 class AActor;
 
-/** Presentation-only enemy spawn placement, actor creation and ground recovery. */
+/** 刷怪专用的表现层位置选择、Actor 创建与地面回收。 */
 class FBeachEnemySpawnPresenter final
 {
 public:

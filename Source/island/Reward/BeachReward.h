@@ -18,7 +18,7 @@ struct FBeachLuckyReward
     double Weight = 0.0;
 };
 
-/** A fixed, random-range or weighted-lucky reward template. */
+/** 固定、随机范围或加权幸运奖励模板。 */
 struct FBeachReward
 {
     int Type = 0;
@@ -30,6 +30,6 @@ struct FBeachReward
     static FBeachReward Random(int InType, double MinCount, double MaxCount);
 
     bool HasRandomBox() const { return RandomBox.second > 0.0; }
-    /** True when no template expansion remains, including a concrete zero reward. */
+    /** 不存在待展开模板时为 true，具体零奖励也视为已展开。 */
     bool IsConcrete() const { return !HasRandomBox() && LuckyBox.empty() && std::isfinite(Count) && Count >= 0.0; }
 };

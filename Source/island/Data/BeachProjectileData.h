@@ -6,10 +6,7 @@
 
 DECLARE_MULTICAST_DELEGATE(FBeachProjectileChangedEvent);
 
-/**
- * Per-shot runtime state. Damage may be modified by temporary multipliers;
- * resolved marks collision ownership so a hit is handled at most once.
- */
+/** 单发炮弹运行时状态。伤害可受临时倍率修改；resolved 标记命中归属，确保一次命中最多处理一次。 */
 class TBeachProjectileData final : public TBeachData<FBeachProjectileConfig>
 {
     using Base = TBeachData<FBeachProjectileConfig>;

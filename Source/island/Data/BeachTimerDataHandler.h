@@ -5,13 +5,7 @@
 #include "Data/BeachTimerData.h"
 #include "Time/BeachTimeProvider.h"
 
-/**
- * Strong owner and sole lifecycle driver for runtime timers.
- *
- * Every frame it converts the engine delta to whole milliseconds (with a
- * fractional carry so repeated frame rounding cannot accumulate drift),
- * advances all timers, then destroys the marked set after iteration.
- */
+/** 运行时计时器的强拥有者和唯一生命周期驱动者。每帧把引擎 Delta 转换为整毫秒（保留小数进位以免重复舍入累计漂移），推进全部计时器，再在遍历后销毁已标记集合。 */
 class TBeachTimerDataHandler final : public TBeachDataHandler<TBeachTimerData>
 {
 public:

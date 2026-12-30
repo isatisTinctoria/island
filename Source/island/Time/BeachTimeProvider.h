@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Time/BeachDateTime.h"
 
-/** Replaceable clock abstraction. Production uses the local anchored session clock; future NTP can implement this too. */
+/** 可替换的时钟抽象。正式实现使用本地锚定会话时钟；未来 NTP 也可实现此接口。 */
 class IBeachTimeProvider
 {
 public:

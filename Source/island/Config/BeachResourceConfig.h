@@ -2,7 +2,7 @@
 
 #include "Config/BeachConfig.h"
 
-/** Placeholder config: ResourceData is the generic player resource table. */
+/** 占位配置：ResourceData 是通用玩家资源表。 */
 class FBeachResourceConfig final : public FBeachConfig
 {
 public:

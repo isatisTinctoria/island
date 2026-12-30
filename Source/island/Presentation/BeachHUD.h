@@ -6,7 +6,7 @@
 
 class UBeachStatusWidget;
 
-/** Presentation-only HUD: owns the status widget and transient hit feedback. */
+/** 表现层专用 HUD：拥有状态 Widget 和瞬时命中反馈。 */
 UCLASS()
 class ISLAND_API ABeachHUD : public AHUD
 {

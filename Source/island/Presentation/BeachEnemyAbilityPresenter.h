@@ -4,7 +4,7 @@
 
 class ABeachGameMode;
 
-/** Presentation-only webshot range check, actor spawn and confirm/defer feedback. */
+/** 蛛网弹专用的表现层射程检查、Actor 生成与确认/延迟反馈。 */
 class FBeachEnemyAbilityPresenter final
 {
 public:

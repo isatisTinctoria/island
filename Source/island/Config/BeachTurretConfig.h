@@ -5,9 +5,7 @@
 #include "Config/BeachProjectileConfig.h"
 #include "Time/BeachDateTime.h"
 
-/**
- * Immutable player-turret tuning. Its only pointer refers to another config.
- */
+/** 玩家炮台的不可变参数；其中唯一指针也只指向其他配置。 */
 class FBeachTurretConfig : public FBeachConfig
 {
 public:

@@ -4,10 +4,7 @@
 #include "Config/BeachConfig.h"
 #include "Time/BeachDateTime.h"
 
-/**
- * Immutable combat tuning for in-level consumables and temporary effects.
- * Shop prices/inventory ownership intentionally remain in the existing systems.
- */
+/** 关卡内消耗品和临时效果的不可变战斗参数。价格与库存归属由商店/资源系统管理。 */
 class FBeachSupplyConfig : public FBeachConfig
 {
 public:

@@ -5,7 +5,7 @@
 #include "Storage/BeachProfileSaveGame.h"
 #include "UObject/StrongObjectPtr.h"
 
-/** Concrete USaveGame backend. CacheData is encoded as stable record lines. */
+/** 具体 USaveGame 后端；CacheData 编码为稳定记录行。 */
 class FBeachSaveGameBackend final : public IBeachStorageBackend
 {
 public:

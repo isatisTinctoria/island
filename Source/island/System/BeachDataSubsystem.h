@@ -17,13 +17,7 @@
 #include "Time/BeachSessionClock.h"
 #include "BeachDataSubsystem.generated.h"
 
-/**
- * Game-instance owner for immutable native C++ configs.
- *
- * Runtime data handlers belong to UBeachLogicCluster, one set per combat
- * session. The subsystem only supplies configs (and the neutral event hub
- * until the per-object event migration is complete).
- */
+/** 不可变原生 C++ 配置的 GameInstance 所有者。运行时 DataHandler 属于 UBeachLogicCluster，每场战斗一套；子系统只提供配置和局外服务依赖。 */
 UCLASS()
 class ISLAND_API UBeachDataSubsystem : public UGameInstanceSubsystem
 {
@@ -59,8 +53,8 @@ public:
     }
 
 private:
-    // Config objects are created first and destroyed last so every handler and
-    // runtime data pointer stays valid for the whole game-instance lifetime.
+    // 配置对象最先创建、最后销毁，使所有 Handler 和
+    // 运行时数据指针在整个 GameInstance 生命周期内有效。
     TArray<TUniquePtr<FBeachConfig>> Configs;
     TArray<const FBeachEnemyConfig*> EnemyConfigs;
     const FBeachProjectileConfig* ProjectileConfig = nullptr;

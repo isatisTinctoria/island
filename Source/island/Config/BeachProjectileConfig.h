@@ -3,9 +3,7 @@
 #include "CoreMinimal.h"
 #include "Config/BeachConfig.h"
 
-/**
- * Immutable gameplay values for the player's straight-flying cannon round.
- */
+/** 玩家直线飞行炮弹的不可变玩法数值。 */
 class FBeachProjectileConfig : public FBeachConfig
 {
 public:

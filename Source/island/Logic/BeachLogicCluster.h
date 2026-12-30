@@ -38,12 +38,7 @@ struct FBeachPendingEnemySpawn
     bool bReplacement = false;
 };
 
-/**
- * Single orchestration entry for cross-module gameplay logic.
- *
- * It is the sole strong owner of each module's DataHandler. Presentation holds
- * weak data handles and mutates through commands on this object.
- */
+/** 跨模块玩法逻辑的单一编排入口，也是各模块 DataHandler 的唯一强拥有者。表现层持有弱数据句柄，并通过本对象的命令修改状态。 */
 UCLASS()
 class ISLAND_API UBeachLogicCluster : public UObject
 {
@@ -73,52 +68,43 @@ public:
     void BeginAirCombatPhase();
     void EndCombatPhase();
 
-    /**
-     * Central combat entry for enemy health changes. Cross-module consequences
-     * such as rewards and wave progression use the resolve methods below.
-     */
+    /** 敌人生命变化的中心战斗入口；奖励与波次推进等跨模块后果使用下方结算方法。 */
     bool ApplyEnemyDamage(const TBeachDataHandle<const TBeachEnemyData>& EnemyData, float Damage);
 
-    /**
-     * Resolves damage from one player projectile against one enemy data.
-     * Returns true only when damage actually changed the target.
-     */
+    /** 结算一发玩家炮弹对一个敌人数据的伤害；仅当伤害确实改变目标时返回 true。 */
     bool ApplyProjectileDamage(
         const TBeachDataHandle<const TBeachProjectileData>& ProjectileData,
         const TBeachDataHandle<const TBeachEnemyData>& EnemyData);
 
-    /** Creates the player's turret Data through its handler; the actor holds only a weak handle. */
+    /** 通过 Handler 创建玩家炮台 Data；Actor 只持有弱句柄。 */
     TBeachDataHandle<const TBeachTurretData> RequestPlayerTurretData();
     bool SetTurretSensitivity(const TBeachDataHandle<const TBeachTurretData>& TurretData, float InSensitivity);
     bool SetTurretZoom(const TBeachDataHandle<const TBeachTurretData>& TurretData, bool bZoom);
     bool NotifyTurretShot(const TBeachDataHandle<const TBeachTurretData>& TurretData, float IntervalScale);
 
-    /** Creates one projectile Data object for a presentation shot. */
+    /** 为一次表现炮弹创建单发炮弹 Data 对象。 */
     TBeachDataHandle<const TBeachProjectileData> CreatePlayerProjectileData(float DamageScale);
     bool TryResolveProjectile(const TBeachDataHandle<const TBeachProjectileData>& ProjectileData);
     bool ReleaseProjectileData(const TBeachDataHandle<const TBeachProjectileData>& ProjectileData);
 
-    /** Creates and scales one enemy Data object; presentation receives only the weak handle. */
+    /** 创建并按参数缩放一个敌人 Data 对象；表现层只获得弱句柄。 */
     TBeachDataHandle<const TBeachEnemyData> CreateEnemyData(EBeachEnemyKind Kind, float HealthScale, float SpeedScale, float DamageScale);
-    /** Presentation calls this after choosing a world transform for a SpawnRequested event. */
+    /** 表现层为 SpawnRequested 事件确定世界变换后调用此方法。 */
     TBeachDataHandle<const TBeachEnemyData> CreateEnemyDataForRequest(const FGuid& RequestId);
     void RejectEnemySpawnRequest(const FGuid& RequestId, float RetryDelay);
-    /** Presentation performs spatial targeting/effects, then reports the selected enemy GUIDs here. */
+    /** 表现层完成空间瞄准/特效后，在此上报选中的敌人 GUID。 */
     int32 ApplyAreaSkillTargets(EBeachSupply Supply, const TArray<FGuid>& TargetGuids);
     TBeachDataHandle<const TBeachTimerData> CreateTimer(const FBeachDateTime& TotalDuration, bool bContinueDuringPause = false);
     void TickTimers(float DeltaSeconds, bool bGamePaused);
 #if !UE_BUILD_SHIPPING
-    /** Runtime verification hook: force the next normal spawn request to be a Spider once. */
+    /** 运行时验证钩子：强制下一次普通刷怪请求生成一次蜘蛛。 */
     void ForceNextSpawnSpiderForTest() { bForceNextSpawnSpiderForTest = true; }
 #endif
-    /** Presentation confirms the spider found a target and spawned its webshot, or declines this attempt. */
+    /** 表现层确认蜘蛛已找到目标并生成蛛网弹，或拒绝本次尝试。 */
     bool ConfirmEnemyWebCast(const FGuid& EnemyGuid);
     bool DeferEnemyWebCast(const FGuid& EnemyGuid);
 
-    /**
-     * Removes a terminal enemy from the roster, applies rewards or base damage,
-     * updates the wave gate, and finishes the match when hull reaches zero.
-     */
+    /** 从名册移除已终态敌人，应用奖励或基地伤害，更新波次门条件，并在基地生命归零时结束对局。 */
     void ResolveWaveEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData, bool bKilled);
     void ReportLostEnemy(const TBeachDataHandle<const TBeachEnemyData>& EnemyData);
     bool IsEnemyLive(const ABeachEnemy* Enemy) const;
@@ -165,7 +151,7 @@ private:
     bool bInitialized = false;
 
 public:
-    /** Zero-ownership request fact. Presentation computes the world transform and then calls CreateEnemyDataForRequest. */
+    /** 零所有权请求事实。表现层计算世界变换后调用 CreateEnemyDataForRequest。 */
     mutable FBeachEnemySpawnRequestedEvent OnEnemySpawnRequestedEvent;
     mutable FBeachEnemyWebCastRequestedEvent OnEnemyWebCastRequestedEvent;
     mutable FBeachAreaSkillRequestedEvent OnAreaSkillRequestedEvent;

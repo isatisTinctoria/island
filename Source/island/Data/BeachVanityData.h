@@ -16,7 +16,7 @@ struct FBeachVanityStatus
     inline static constexpr int32 DressOn = 2;
 };
 
-/** Long-lived one-slot vanity state machine. */
+/** 长期存活的单槽装扮状态机。 */
 class TBeachVanityData final : public TBeachData<FBeachVanityConfig>
 {
     using Base = TBeachData<FBeachVanityConfig>;

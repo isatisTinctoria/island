@@ -102,7 +102,7 @@ namespace
         void UpdateValue() override
         {
             Trace.Add(TEXT("UpdateValue"));
-            // Non-persistent derived view, rebuilt only after loading finishes.
+            // 非持久化派生视图，仅在加载结束后重建。
             BuiltValue = Value * 2.f;
         }
     };

@@ -11,16 +11,7 @@ class TBeachDataHandler;
 
 DECLARE_MULTICAST_DELEGATE(FBeachDataDestroyedEvent);
 
-/**
- * Base for pure C++ runtime data bound to one immutable config type.
- *
- * Public lifecycle:
- *   Initialize -> ReloadData -> ToCacheData -> OnDestroy
- *
- * ReloadData is the only public entry that selects between config defaults
- * and saved cache, then runs UpdateValue. The three selection/finalization
- * hooks stay protected so callers cannot run them out of order.
- */
+/** 绑定到一种不可变配置类型的纯 C++ 运行时数据基类。公开生命周期为 Initialize -> ReloadData -> ToCacheData -> OnDestroy；ReloadData 是唯一在配置默认值与存档缓存之间选择的公开入口，随后执行 UpdateValue。三个选择/收尾钩子保持 protected，调用方无法乱序执行。 */
 template <class TConfig>
 class TBeachData
 {
@@ -35,10 +26,7 @@ public:
     TBeachData(const TBeachData&) = delete;
     TBeachData& operator=(const TBeachData&) = delete;
 
-    /**
-     * Strongly typed read-only view of the bound config.
-     * Config instances live for the entire game instance and are never reassigned.
-     */
+    /** 已绑定配置的强类型只读视图。配置实例在整个 GameInstance 生命周期存在且不会被重新赋值。 */
     const TConfig* config = nullptr;
 
     virtual void Initialize()
@@ -46,10 +34,7 @@ public:
         cacheData.clear();
     }
 
-    /**
-     * Single public load entry for both fresh creation and save restoration.
-     * Empty cache reloads config defaults; non-empty cache restores save data.
-     */
+    /** 新建与恢复存档共用的唯一公开加载入口。空缓存恢复配置默认值，非空缓存恢复存档数据。 */
     void ReloadData(const FBeachCacheData& InData)
     {
         if (InData.isEmpty())
@@ -86,32 +71,20 @@ public:
     }
 
 protected:
-    /**
-     * Rebuild config-derived runtime fields. Derived overrides call this first.
-     */
+    /** 重建由配置派生的运行时字段；派生类重写应先调用基类实现。 */
     virtual void ReloadDataByConfig()
     {
         cacheData.clear();
     }
 
-    /**
-     * Restore saved fields. Derived overrides call this first.
-     *
-     * The base first runs the config hook to establish defaults for fields
-     * missing from old or partial saves, then keeps the supplied cache for
-     * the derived override to read.
-     */
+    /** 恢复存档字段，派生类重写应先调用基类实现。基类先运行配置钩子为旧存档或部分存档缺失字段建立默认值，再保留传入缓存供派生类读取。 */
     virtual void ReloadDataByData(const FBeachCacheData& InData)
     {
         ReloadDataByConfig();
         cacheData = InData;
     }
 
-    /**
-     * Rebuild only in-memory derived structures after all data is loaded
-     * (linked nodes, lookup maps, sorted views). Do not use this hook to clamp
-     * ordinary fields or as a per-frame gameplay refresh.
-     */
+    /** 全部数据加载后仅重建内存派生结构（链接节点、查找表、排序视图）。不要用此钩子裁剪普通字段，也不要将其作为逐帧玩法刷新。 */
     virtual void UpdateValue()
     {
     }
@@ -121,7 +94,7 @@ protected:
     FBeachCacheData cacheData;
 
 public:
-    /** Presentation-facing notification; zero parameters, listeners clear their own bindings. */
+    /** 面向表现层的销毁通知；无参数，监听者据此清理自己的绑定。 */
     mutable FBeachDataDestroyedEvent OnDestroyedEvent;
 
 private:

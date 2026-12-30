@@ -4,12 +4,7 @@
 #include "Config/BeachConfig.h"
 #include "Time/BeachDateTime.h"
 
-/**
- * Immutable definition of one enemy archetype.
- *
- * Config instances hold gameplay values and references to other configs only.
- * They never hold presentation objects, runtime data, or engine assets.
- */
+/** 一种敌人原型的不可变定义。配置实例只保存玩法数值和对其他配置的引用，绝不保存表现对象、运行时数据或引擎资源。 */
 class FBeachEnemyConfig : public FBeachConfig
 {
 public:
@@ -37,9 +32,6 @@ public:
     const FBeachDateTime WebInterval;
     const FBeachDateTime WebRetryDelay;
 
-    /**
-     * Builds the default enemy configuration objects in C++.
-     * Values are intentionally kept equivalent to the current gameplay table.
-     */
+    /** 在 C++ 中构建默认敌人配置对象；数值有意与当前玩法表保持一致。 */
     static TArray<TUniquePtr<FBeachEnemyConfig>> CreateDefaultConfigs();
 };

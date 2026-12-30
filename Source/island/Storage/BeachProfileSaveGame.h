@@ -4,7 +4,7 @@
 #include "GameFramework/SaveGame.h"
 #include "BeachProfileSaveGame.generated.h"
 
-/** Version-1 out-of-game save. Old UBeachProfileSave files are intentionally ignored. */
+/** 版本 1 的局外存档；旧 UBeachProfileSave 文件会被有意忽略。 */
 UCLASS()
 class ISLAND_API UBeachProfileSaveGame : public USaveGame
 {

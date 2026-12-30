@@ -5,7 +5,7 @@
 
 class ABeachGameMode;
 
-/** Presentation-only targeting, VFX and bird spawning for area supplies. */
+/** 范围补给专用的表现层目标筛选、特效和鸟群生成。 */
 class FBeachAreaSkillPresenter final
 {
 public:

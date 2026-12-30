@@ -11,7 +11,7 @@ enum class EBeachTaskType : uint8
     ClearStage = 4
 };
 
-/** The single forwarded parameter. Count is a positive increment, never a total. */
+/** 唯一转发参数。Count 是正增量，不是累计总量。 */
 struct FBeachStatParameter
 {
     EBeachTaskType Type = EBeachTaskType::KillEnemy;
@@ -21,10 +21,7 @@ struct FBeachStatParameter
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FBeachStatEvent, const FBeachStatParameter&);
 
-/**
- * Stateless relay. It does not count, persist or interpret task conditions.
- * Every consumer owns its projection and chooses what to do with the parameter.
- */
+/** 无状态中转，不计数、不持久化、不解释任务条件；每个消费者拥有自己的投影并决定如何处理参数。 */
 class TBeachTaskStatisticsService final
 {
 public:

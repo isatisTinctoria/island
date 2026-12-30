@@ -1006,7 +1006,7 @@ namespace
     {
         UWorld* World=UEditorLoadingAndSavingUtils::LoadMap(TEXT("/Game/BeachDefense/Maps/BeachLevel"));
         if(!World) return false;
-        // Disable imported previews while retaining the actual mesh assets for runtime mounts.
+        // 禁用导入预览，同时保留实际网格资源供运行时坐骑使用。
         for(TActorIterator<AActor> It(World);It;++It)
         {
             AActor* Actor=*It;
@@ -1068,7 +1068,7 @@ namespace
     {
         UWorld* World=UEditorLoadingAndSavingUtils::LoadMap(TEXT("/Game/YunseondoGarden/Map/Demo_Seyeonjeong"));
         if (!World) return false;
-        // Look for a broad clear strip around the garden. Measure the actual collision surfaces.
+        // 寻找花园周围宽阔的无障碍条带，并测量实际碰撞表面。
         FVector Best;
         FRotator BestRotation;
         float BestScore=-1.e10f;
@@ -1099,7 +1099,7 @@ namespace
         }
         if (BestScore<-1.e9f)
         {
-            // A shallow shore platform leaves the existing demo scenery intact.
+            // 浅岸台地可保持现有演示场景不变。
             Best=FVector(-1800,-9900,1530);
             BestRotation=FRotator(0,90,0);
             auto* Platform=World->SpawnActor<AStaticMeshActor>(Best+BestRotation.Vector()*1500-FVector(0,0,38),BestRotation);

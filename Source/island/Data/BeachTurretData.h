@@ -7,10 +7,7 @@
 
 DECLARE_MULTICAST_DELEGATE(FBeachTurretChangedEvent);
 
-/**
- * Per-turret runtime state with no persisted fields.
- * Aim transforms, camera and components stay on the presentation Object.
- */
+/** 每个炮台的运行时状态，无常驻字段。瞄准变换、摄像机和组件保留在表现对象上。 */
 class TBeachTurretData final : public TBeachData<FBeachTurretConfig>
 {
     using Base = TBeachData<FBeachTurretConfig>;
@@ -54,10 +51,7 @@ public:
         NotifyChanged();
     }
 
-    /**
-     * Computes new absolute yaw/pitch for the current view. Applying the
-     * result to scene components remains presentation-side work.
-     */
+    /** 根据当前视角计算新的绝对偏航/俯仰；将结果应用到场景组件仍属于表现层工作。 */
     FVector2D ApplyAimDelta(const FVector2D& MouseDelta, float CurrentYaw, float CurrentPitch, bool bAir) const
     {
         const float Scale = sensitivity * (bZoom ? config->ZoomSensitivityScale : 1.f);

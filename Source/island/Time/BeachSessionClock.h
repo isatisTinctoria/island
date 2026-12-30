@@ -3,10 +3,7 @@
 #include "CoreMinimal.h"
 #include "Time/BeachTimeProvider.h"
 
-/**
- * Startup-anchored local clock. It samples system UTC once, then advances the
- * anchor by monotonic elapsed time. No network or NTP code is involved.
- */
+/** 启动锚定的本地时钟：仅采样一次系统 UTC，之后按单调流逝时间推进锚点，不涉及网络或 NTP。 */
 class FBeachSessionClock final : public IBeachTimeProvider
 {
 public:
@@ -16,7 +13,7 @@ public:
     virtual FBeachDateTime Now() const override;
     FBeachDateTime NowAtMonotonicSeconds(double MonotonicSeconds) const;
 
-    /** Future NTP synchronization can replace the UTC anchor without touching timer APIs. */
+    /** 未来进行 NTP 同步时可以在不修改计时器 API 的情况下替换 UTC 锚点。 */
     void ResetAnchor(const FBeachDateTime& NewUtcAnchor);
 
     FBeachDateTime GetAnchorUtc() const { return AnchorUtc; }

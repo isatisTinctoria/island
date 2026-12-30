@@ -2,10 +2,7 @@
 
 #include "CoreMinimal.h"
 
-/**
- * Presentation-owned enemy collision/contact/webshot flight tuning.
- * Ability cooldown, web debuff timing and combat damage remain logic data.
- */
+/** 表现层拥有的敌人碰撞、接触和蛛网弹飞行参数；技能冷却、蛛网减益时长和战斗伤害仍属于逻辑数据。 */
 struct FBeachEnemyPresentationConfig
 {
     const float DefenceContactDistance = 285.f;

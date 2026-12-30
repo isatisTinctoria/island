@@ -1,9 +1,6 @@
 #pragma once
 
-/**
- * Stable persisted keys. Never reuse or renumber a published value.
- * 1xx numeric currencies, 2xx numeric consumables, 3xx vanity.
- */
+/** 稳定的持久化键。不得复用或重新编号已发布值：1xx 为数值货币，2xx 为数值消耗品，3xx 为装扮。 */
 struct BeachResourceKey
 {
     inline static constexpr int32 Gold = 1;

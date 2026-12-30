@@ -115,7 +115,7 @@ ABeachBalloon::ABeachBalloon()
     Rider = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("SeatedTraveller"));
     Rider->SetupAttachment(RootComponent);
     Rider->SetSkinnedAssetAndUpdate(LoadAsset<USkeletalMesh>(TEXT("/Game/QuantumCharacter/Mesh/SKM_QuantumCharacter.SKM_QuantumCharacter")));
-    // The seat is in the rear of the basket and the gun is mounted ahead of the traveller.
+    // 座位位于吊篮后部，炮安装在旅者前方。
     Rider->SetRelativeLocation(FVector(-115,0,70));
     Rider->SetRelativeRotation(FRotator(0,-90,0));
     Rider->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -138,7 +138,7 @@ void ABeachBalloon::BeginPlay()
         Rider->SetBoneTransformByName(Bone,BoneTransform,EBoneSpaces::ComponentSpace);
         Rider->RefreshBoneTransforms();
     };
-    // Bend both legs toward the nose, lower the upper arms and rest the forearms over the lap.
+    // 双腿向机鼻弯曲，上臂下垂，前臂放在腿上。
     AlignLimb(TEXT("thigh_l"),TEXT("calf_l"),FVector(-.10,1,-.12));
     AlignLimb(TEXT("thigh_r"),TEXT("calf_r"),FVector(.10,1,-.12));
     AlignLimb(TEXT("calf_l"),TEXT("foot_l"),FVector(0,0,-1));
@@ -152,7 +152,7 @@ void ABeachBalloon::BeginPlay()
 void ABeachBalloon::SetFirstPerson(bool bFirstPerson)
 {
     Rider->SetVisibility(!bFirstPerson,true);
-    // Keep the flight envelope, but fade away the front basket and rigging from the interior firing view.
+    // 保留飞行包络，但在舱内射击视角中淡出前吊篮和索具。
     TArray<UStaticMeshComponent*> Meshes;
     GetComponents(Meshes);
     for (UStaticMeshComponent* Part:Meshes)

@@ -188,8 +188,8 @@ bool ABeachTurret::TraceAim(FHitResult& Hit) const
     const auto* GM=Mode(this);
     if (GM && GM->IsAirCombat() && !Cast<ABeachEnemy>(Hit.GetActor()))
     {
-        // A small screen-space equivalent margin helps with fast, thin wings.
-        // The sweep ends at the first directly hit obstacle, so it cannot shoot through it.
+        // 少量屏幕空间等效余量便于命中快速而细薄的翅膀。
+        // 扫描在第一个直接命中的障碍处结束，不能穿透射击。
         FHitResult Assist;
         Params.bTraceComplex=false;
         const FVector Limit=bDirectHit?Hit.ImpactPoint:End;
@@ -218,8 +218,8 @@ void ABeachTurret::SpawnRound(FVector AimPoint)
     if (!Logic || !Logic->IsInitialized()) return;
     if (!Logic->NotifyTurretShot(data,GM->FireIntervalScale())) return;
     FHitResult AirHit;
-    // Aimed air shots use the exact camera ray. A fast airborne target can
-    // otherwise leave the muzzle-to-target path before the physical tracer arrives.
+    // 瞄准空中目标时使用精确摄像机射线；否则高速空中目标可能
+    // 沿炮口到目标路径离开。
     ABeachEnemy* AirTarget=nullptr;
     if (GM && GM->IsAirCombat() && TraceAim(AirHit))
     {
@@ -350,8 +350,8 @@ void ABeachProjectile::ResolveAirHit(AActor* Target,const FHitResult& Hit)
     ABeachGameMode* GameMode=Mode(this);
     UBeachLogicCluster* Logic=GameMode?GameMode->GetLogicCluster():nullptr;
     if (!Logic || !Logic->TryResolveProjectile(data)) return;
-    // The shot is already resolved by the crosshair. Keep the flying tracer,
-    // disable further collision, and end it at the impact distance.
+    // 准星已结算该发炮弹：保留飞行曳光，
+    // 禁用后续碰撞，并在命中距离结束。
     Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     const float TracerSpeed=data->config->AirFlightSpeed;
     Movement->MaxSpeed=TracerSpeed;
@@ -445,8 +445,8 @@ void ABeachEnemy::ConfigureKind(EBeachEnemyKind NewKind)
     {
         const auto B=MountAsset->GetBounds();
         const double Scale=300./FMath::Max(1.,2*FMath::Max(B.BoxExtent.X,B.BoxExtent.Y));
-        // Both models share a Z-up coordinate system. The ant faces -X;
-        // the spider's head and eye geometry face +X.
+        // 两种模型共用 Z-up 坐标系：蚂蚁面向 -X，
+        // 蜘蛛头部和眼睛几何朝向 +X。
         const FRotator MountRotation(0,Kind==EBeachEnemyKind::Ant?180.f:0.f,0);
         const FVector CenterOffset=MountRotation.RotateVector(FVector(-B.Origin.X*Scale,-B.Origin.Y*Scale,0));
         const FVector Offset=CenterOffset+FVector(0,0,-125-(B.Origin.Z-B.BoxExtent.Z)*Scale);
@@ -501,17 +501,17 @@ void ABeachEnemy::BeginPlay()
         GetMesh()->SetVisibility(false);
         BeachSeatedPose(MountedRider);
 
-        // Align the actual posed pelvis to the seating surface rather than
-        // estimating a rider origin from the full mount bounding box.
+        // 将实际姿态下的骨盆对齐到座面，而不是
+        // 从整个坐骑包围盒估算骑手原点。
         constexpr float RiderScale=.78f;
         constexpr float PelvisClearance=9.f;
         const FRotator RiderRotation(0,-90,0);
         const FVector Pelvis=MountedRider->GetBoneLocationByName(TEXT("pelvis"),EBoneSpaces::ComponentSpace);
         if (Kind==EBeachEnemyKind::Dragonfly && WingedMount->GetSkeletalMeshAsset())
         {
-            // The dragonfly origin lies in its thorax. Anchor the rider to the
-            // body bone, ahead of the wing roots, so flight animation cannot
-            // separate the rider from its mount.
+            // 蜻蜓原点位于胸部；将骑手锚定
+            // 到翅根前方的身体骨骼，避免飞行动画让
+            // 骑手与坐骑分离。
             const auto& Skeleton=WingedMount->GetSkeletalMeshAsset()->GetRefSkeleton();
             const int32 BodyBone=Skeleton.FindBoneIndex(TEXT("b_Body"));
             if (BodyBone!=INDEX_NONE)
@@ -530,8 +530,8 @@ void ABeachEnemy::BeginPlay()
         }
         else if (MountBody->GetStaticMesh())
         {
-            // Seat coordinates measured on the top of the thorax in each
-            // imported model's original mesh space.
+            // 座面坐标在各
+            // 导入模型原始网格空间的胸部顶部测量。
             const FVector MeshSeat=Kind==EBeachEnemyKind::Ant?FVector(.02,0,.55):FVector(130,0,55);
             const FVector Seat=MountBody->GetRelativeTransform().TransformPosition(MeshSeat)+FVector(0,0,PelvisClearance);
             MountedRider->SetRelativeTransform(FTransform(RiderRotation,Seat-RiderRotation.RotateVector(Pelvis*RiderScale),FVector(RiderScale)));
@@ -554,8 +554,8 @@ FVector ABeachEnemy::GetAirHitAimLocation(FName Zone) const
 }
 void ABeachEnemy::CreateAirHitVolumes()
 {
-    // Character movement still uses the capsule; shooting uses only the
-    // collision shapes that move with the animated insect and rider.
+    // 角色移动仍使用胶囊体；射击只使用
+    // 随动画昆虫和骑手运动的碰撞形状。
     GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
     GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldDynamic,ECR_Ignore);
     auto AttachShape=[this](UShapeComponent* Shape,USkinnedMeshComponent* Parent,FName Bone,const FVector& Offset,const FQuat& Rotation)
@@ -593,8 +593,8 @@ void ABeachEnemy::CreateAirHitVolumes()
     AddSphere(MountedRider,TEXT("calf_l"),TEXT("AirRiderLegL"),17.f);
     AddSphere(MountedRider,TEXT("calf_r"),TEXT("AirRiderLegR"),17.f);
 
-    // A capsule along each wing is rotated by its own animated wing bone.
-    // These four thin, forgiving zones also let players deliberately shoot wings.
+    // 每片翅膀的胶囊体由各自的动画翅骨旋转。
+    // 这四个细长且宽容的区域也允许玩家刻意射击翅膀。
     if (const auto* Mount=WingedMount->GetSkeletalMeshAsset())
     {
         const auto& Skeleton=Mount->GetRefSkeleton();
@@ -629,8 +629,8 @@ void ABeachEnemy::CreateAirHitVolumes()
 }
 void ABeachEnemy::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-    // A pawn can be destroyed by the world without reaching the defence or
-    // receiving a lethal hit (for example, by falling below the map).
+    // Pawn 可能尚未到达防线且未受致命伤害，就被世界销毁，
+    // 例如掉到地图下方。
     const bool bWasResolved=IsResolved();
     UnbindEnemyDataEvents();
     if (EndPlayReason==EEndPlayReason::Destroyed && !bWasResolved && data.IsValid())
@@ -667,8 +667,8 @@ void ABeachEnemy::CheckGroundProgress()
         BestGroundDistance=FVector::Dist2D(GetActorLocation(),Pawn->GetActorLocation());
         return;
     }
-    // If no valid approach point exists, the wave schedules the same type
-    // again instead of counting an unreachable actor as a live enemy forever.
+    // 若不存在有效接近点，波次会重新安排
+    // 同类敌人，而不是把无法到达的 Actor 永远当作存活敌人。
     Destroy();
 }
 void ABeachEnemy::Tick(float DeltaSeconds)
@@ -775,8 +775,8 @@ void ABeachEnemy::Die()
     }
     if (Kind==EBeachEnemyKind::Ant || Kind==EBeachEnemyKind::Spider)
     {
-        // Mounted enemies use a posed visible rider. The hidden character mesh
-        // must never enter ragdoll physics or launch the mount/nearby enemies.
+        // 骑乘敌人使用摆好姿态的可见骑手；隐藏角色网格
+        // 绝不能进入布娃娃物理或弹飞坐骑/附近敌人。
         GetMesh()->SetSimulatePhysics(false);
         GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         GroundDeathLocation=GetActorLocation();
@@ -1353,8 +1353,8 @@ void ABeachGameMode::HandleMatchEndedEvent(bool bVictory)
 }
 void ABeachGameMode::ReportEnemy(bool bKilled)
 {
-    // Kept for existing Blueprint callers. Only a terminal actor can be
-    // resolved; the native death and arrival paths use its exact identity.
+    // 为现有蓝图调用者保留；只能结算
+    // 终态 Actor；原生死亡和到达路径使用精确身份。
     const APlayerController* PC=UGameplayStatics::GetPlayerController(this,0);
     const APawn* Pawn=PC?PC->GetPawn():nullptr;
     for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)

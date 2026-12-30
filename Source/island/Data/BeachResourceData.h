@@ -9,7 +9,7 @@
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FBeachResourceChangedEvent, int32, double);
 
-/** Long-lived numeric player resource table. */
+/** 长期存活的玩家数值资源表。 */
 class TBeachResourceData final : public TBeachData<FBeachResourceConfig>
 {
     using Base = TBeachData<FBeachResourceConfig>;

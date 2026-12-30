@@ -7,11 +7,7 @@
 
 DECLARE_MULTICAST_DELEGATE(FBeachCampaignChangedEvent);
 
-/**
- * Non-persistent runtime state for the current stage, waves, kills and hull.
- * Only LogicCluster mutates it through the command methods below.
- * No field is exported to cache because the whole run is recreated on reload.
- */
+/** 当前阶段、波次、击杀与基地生命的不持久化运行时状态。只有 LogicCluster 通过下方命令方法修改；重新加载会重建整局，因此没有字段导出到缓存。 */
 class TBeachCampaignData final : public TBeachData<FBeachCampaignConfig>
 {
     using Base = TBeachData<FBeachCampaignConfig>;
@@ -76,10 +72,7 @@ public:
         NotifyChanged();
     }
 
-    /**
-     * Advances from a cleared air phase into the landing stage. It does not
-     * start the next ground phase; GameMode calls BeginCombat after landing.
-     */
+    /** 从已清空的空战阶段推进到着陆阶段；不会启动下一地面阶段，着陆后由 GameMode 调用 BeginCombat。 */
     void AdvanceAfterAirPhase()
     {
         if (!bAirCombat || stage >= config->Stages.Num())
@@ -228,6 +221,6 @@ private:
     bool bVictory = false;
 
 public:
-    /** Generic notification for this Data object; listeners pull the current campaign state. */
+    /** 此 Data 对象的通用变更通知；监听者主动读取当前战役状态。 */
     mutable FBeachCampaignChangedEvent OnChangedEvent;
 };

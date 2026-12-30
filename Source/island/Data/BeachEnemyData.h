@@ -7,10 +7,7 @@
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FBeachEnemyHealthChangedEvent, float OldHealth, float NewHealth);
 
-/**
- * Runtime state for one regular enemy. Data is pure C++; a presentation
- * Object owns the instance through TUniquePtr and reads it through getters.
- */
+/** 一个普通敌人的运行时状态。Data 为纯 C++，表现对象通过 TUniquePtr 拥有实例并经由读取函数访问。 */
 class TBeachEnemyData final : public TBeachData<FBeachEnemyConfig>
 {
     using Base = TBeachData<FBeachEnemyConfig>;
@@ -46,7 +43,7 @@ public:
         return bResolved;
     }
 
-    /** Logic-owned decision state for the spider's web-cast cooldown. */
+    /** 由逻辑层持有的蜘蛛施网冷却决策状态。 */
     bool HasActiveWebCooldown() const { return WebCooldownTimer.IsValid(); }
     TBeachDataHandle<const TBeachTimerData> GetWebCooldownTimer() const { return WebCooldownTimer; }
     bool IsWebRequestPending() const { return bWebRequestPending; }
@@ -78,7 +75,7 @@ public:
     FBeachCacheData ToCacheData() override
     {
         cacheData.clear();
-        // Regular enemies have no persisted fields.
+        // 普通敌人没有持久化字段。
         return Base::ToCacheData();
     }
 
@@ -90,10 +87,7 @@ public:
         Base::OnDestroy();
     }
 
-    /**
-     * Replaces the config-derived combat values with an encounter-specific
-     * tuning snapshot. Used before BeginPlay for scaled air waves.
-     */
+    /** 用遭遇专属参数快照替换配置派生的战斗数值；用于缩放后的空中波次在 BeginPlay 前应用。 */
     void ConfigureRuntimeStats(float InHealth, float InSpeed, float InDamage)
     {
         maxHp = FMath::Max(0.f, InHealth);
@@ -106,10 +100,7 @@ public:
         bWebRequestPending = false;
     }
 
-    /**
-     * Marks the enemy as terminally handled by the combat flow.
-     * Killed enemies are also forced to zero health.
-     */
+    /** 将敌人标记为已由战斗流程最终处理；被击杀敌人同时强制生命归零。 */
     void MarkResolved(bool bKilled)
     {
         bResolved = true;
@@ -120,10 +111,7 @@ public:
         }
     }
 
-    /**
-     * Applies damage and publishes HealthChanged only after hp is committed.
-     * Cross-module consequences such as rewards belong to the logic cluster.
-     */
+    /** 应用伤害，仅在生命值提交后发布 HealthChanged；奖励等跨模块后果由 LogicCluster 负责。 */
     bool ApplyDamage(float Damage)
     {
         if (bDead || bResolved || Damage <= 0.f)
@@ -161,14 +149,14 @@ protected:
 
     void ReloadDataByData(const FBeachCacheData& InData) override
     {
-        // Base applies config defaults, then copies InData into cacheData.
+        // 基类先应用配置默认值，再把 InData 复制到 cacheData。
         Base::ReloadDataByData(InData);
-        // Regular enemies have no persisted fields to overlay.
+        // 普通敌人没有需要覆盖的持久化字段。
     }
 
     void UpdateValue() override
     {
-        // No linked lists, indexes, or sorted views are built for enemy data.
+        // 敌人数据不构建链接表、索引或排序视图。
     }
 
 private:
@@ -182,6 +170,6 @@ private:
     bool bWebRequestPending = false;
 
 public:
-    /** State-change notifications: listeners may then read current health/death state from this Data. */
+    /** 状态变化通知：监听者随后可从该 Data 读取当前生命/死亡状态。 */
     mutable FBeachEnemyHealthChangedEvent OnHealthChangedEvent;
 };

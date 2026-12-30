@@ -12,10 +12,7 @@ struct FBeachStorageRecord
     FBeachCacheData CacheData;
 };
 
-/**
- * Persistence boundary. Implementations may use USaveGame or another format;
- * runtime Data and the storage manager never depend on the concrete backend.
- */
+/** 持久化边界。实现可使用 USaveGame 或其他格式；运行时 Data 和 StorageManager 不依赖具体后端。 */
 class IBeachStorageBackend
 {
 public:
@@ -25,13 +22,7 @@ public:
     virtual bool Save(const TArray<FBeachStorageRecord>& Records) = 0;
 };
 
-/**
- * Logic-owned storage manager.
- *
- * Changes are queued during a frame, merged into the in-memory shadow at
- * EndFrame, and only written through the backend when FlushToDisk is called.
- * Queueing the same GUID twice in one frame keeps the last operation.
- */
+/** 逻辑层拥有的存储管理器。帧内变更先入队，在 EndFrame 合并到内存影子，只有调用 FlushToDisk 才通过后端写盘。同一帧对同一 GUID 入队两次保留最后一次操作。 */
 class FBeachStorageManager
 {
 public:
@@ -57,10 +48,10 @@ public:
         return QueueSave(MoveTemp(Record));
     }
 
-    // Merge this frame's pending operations into the in-memory shadow.
+    // 将本帧待处理操作合并到内存影子。
     void EndFrame();
 
-    // Commit pending first, then send the whole shadow to the backend if dirty.
+    // 先提交待处理操作，若有改动再把整个影子发送到后端。
     bool FlushToDisk();
 
     bool IsInitialized() const;

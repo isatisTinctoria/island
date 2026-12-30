@@ -12,7 +12,7 @@ struct FBeachPurchaseResult
     EBeachPurchaseFailure Failure = EBeachPurchaseFailure::None;
 };
 
-/** Long-lived shop coordinator; only ShopLogic mutates ShopData derived view state. */
+/** 长期存活的商店协调器；只有 ShopLogic 修改 ShopData 派生视图状态。 */
 class TBeachShopLogic final
 {
 public:

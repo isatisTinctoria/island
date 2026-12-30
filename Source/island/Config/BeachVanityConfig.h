@@ -2,7 +2,7 @@
 
 #include "Config/BeachConfig.h"
 
-/** Placeholder config: VanityData stores only ownership/dressed states. */
+/** 占位配置：VanityData 只保存拥有和穿戴状态。 */
 class FBeachVanityConfig final : public FBeachConfig
 {
 public:

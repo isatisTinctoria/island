@@ -114,7 +114,7 @@ class ISLAND_API ABeachEnemy : public ACharacter
     GENERATED_BODY()
 public:
     ABeachEnemy();
-    // Borrowed read-only handle. The module DataHandler inside LogicCluster owns the object.
+    // 借用的只读句柄；对象由 LogicCluster 内的模块 DataHandler 拥有。
     TBeachDataHandle<const TBeachEnemyData> data;
     FGuid GetDataGuid() const { return data.GetGuid(); }
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<class UTextRenderComponent> HostileMarker;

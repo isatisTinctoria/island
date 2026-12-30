@@ -32,10 +32,7 @@ struct FBeachStagePresentationConfig
     const TArray<FBeachWavePresentationConfig> AirWaves;
 };
 
-/**
- * Presentation-owned spawn placement, collision clearance and stuck-recovery tuning.
- * Logic decides when/what to spawn; presentation turns that into a world transform.
- */
+/** 表现层拥有的刷怪位置、碰撞净空和卡住恢复参数；逻辑决定何时生成及生成种类，表现层将其转换为世界变换。 */
 struct FBeachSpawnPresentationConfig
 {
     FBeachSpawnPresentationConfig(

@@ -2,13 +2,7 @@
 
 #include "CoreMinimal.h"
 
-/**
- * Base for immutable, native C++ gameplay configuration.
- *
- * Config objects are created by UBeachDataSubsystem when the game instance
- * starts and live for its entire lifetime. Derived configs expose their
- * values as const members initialized by their constructors.
- */
+/** 不可变原生 C++ 玩法配置的基类。Config 对象在 GameInstance 启动时由 UBeachDataSubsystem 创建，并在其整个生命周期内存在；派生配置通过构造函数初始化的 const 成员暴露数值。 */
 class FBeachConfig
 {
 public:

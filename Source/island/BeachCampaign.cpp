@@ -35,7 +35,7 @@ void BeachSeatedPose(UPoseableMeshComponent* Rider)
         Rider->SetBoneTransformByName(Bone,Transform,EBoneSpaces::ComponentSpace);
         Rider->RefreshBoneTransforms();
     };
-    // The QuantumCharacter mesh faces +Y; its left side is +X in mesh space.
+    // QuantumCharacter 网格朝向 +Y，其左侧在网格空间中为 +X。
     Align(TEXT("thigh_l"),TEXT("calf_l"),FVector(.65,.58,-.49));
     Align(TEXT("thigh_r"),TEXT("calf_r"),FVector(-.65,.58,-.49));
     Align(TEXT("calf_l"),TEXT("foot_l"),FVector(.12,-.28,-1));

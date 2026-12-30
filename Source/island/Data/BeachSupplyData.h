@@ -7,11 +7,7 @@
 
 DECLARE_MULTICAST_DELEGATE(FBeachSupplyChangedEvent);
 
-/**
- * In-level supply/buff state. Durations are owned by TimerDataHandler; this
- * object only stores non-owning timer handles and the transient message text.
- * Inventory counts and saves remain in UBeachTravelSession.
- */
+/** 关卡内补给/增益状态。时长由 TimerDataHandler 拥有；本对象只保存非拥有计时器句柄和临时提示文本。补给数量与存档由 ResourceData 与 OutGameSubsystem 负责。 */
 class TBeachSupplyData final : public TBeachData<FBeachSupplyConfig>
 {
     using Base = TBeachData<FBeachSupplyConfig>;

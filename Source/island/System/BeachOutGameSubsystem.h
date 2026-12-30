@@ -14,10 +14,7 @@
 #include "Storage/BeachStorageManager.h"
 #include "BeachOutGameSubsystem.generated.h"
 
-/**
- * GameInstance-lived owner of all out-of-game runtime Data and services.
- * Data survives level/menu/UI changes; only the game instance shutdown destroys it.
- */
+/** 全部局外运行时 Data 与服务的 GameInstance 级拥有者。Data 跨关卡/菜单/UI 变化存活，只在 GameInstance 关闭时销毁。 */
 UCLASS()
 class ISLAND_API UBeachOutGameSubsystem : public UGameInstanceSubsystem
 {

@@ -4,13 +4,7 @@
 
 #include <type_traits>
 
-/**
- * Non-owning handle issued by TBeachDataHandler.
- *
- * TData is owned by its module handler. This wrapper only pins a temporary
- * shared reference for an immediate read; callers must not retain that strong
- * reference. TBeachDataHandle<const TData> is the presentation-facing form.
- */
+/** 由 TBeachDataHandler 发放的非拥有句柄。TData 由模块 Handler 拥有；此包装仅临时固定共享引用以便立即读取，调用方不得保留强引用。TBeachDataHandle<const TData> 是面向表现层的形式。 */
 template <class TData>
 class TBeachDataHandle
 {
