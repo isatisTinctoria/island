@@ -13,6 +13,7 @@
 #include "Config/BeachResourceConfig.h"
 #include "Config/BeachVanityConfig.h"
 #include "Config/BeachBestiaryConfig.h"
+#include "Config/BeachShopConfig.h"
 #include "Data/BeachCacheData.h"
 #include "Data/BeachCampaignDataHandler.h"
 #include "Data/BeachDataHandler.h"
@@ -24,6 +25,7 @@
 #include "Data/BeachResourceDataHandler.h"
 #include "Data/BeachVanityDataHandler.h"
 #include "Data/BeachBestiaryDataHandler.h"
+#include "Data/BeachShopDataHandler.h"
 #include "Misc/AutomationTest.h"
 #include "Presentation/BeachSpawnPresentationConfig.h"
 #include "Presentation/BeachSupplyPresentationConfig.h"
@@ -31,6 +33,7 @@
 #include "Reward/BeachRewardService.h"
 #include "Resource/BeachTaskStatistics.h"
 #include "Logic/BeachBestiaryLogic.h"
+#include "Logic/BeachShopLogic.h"
 #include "Storage/BeachStorageManager.h"
 #include "Time/BeachDateTime.h"
 #include "Time/BeachSessionClock.h"
@@ -1107,6 +1110,52 @@ bool FBeachBestiaryStatsTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Unbound bestiary ignores later stats"), Data->FindByKind(static_cast<int32>(EBeachEnemyKind::Spider))->KillCount, static_cast<int64>(2));
     Handler.DestroyAllData();
     TestTrue(TEXT("Bestiary handler deinitializes"), Handler.Deinitialize());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachShopLogicTest,
+    "Beach.Framework.ShopLogic",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachShopLogicTest::RunTest(const FString& Parameters)
+{
+    const TUniquePtr<FBeachProfileDefaultsConfig> Defaults = FBeachProfileDefaultsConfig::CreateDefaultConfig();
+    const TUniquePtr<FBeachResourceConfig> ResourceConfig = FBeachResourceConfig::CreateDefaultConfig();
+    const TUniquePtr<FBeachVanityConfig> VanityConfig = FBeachVanityConfig::CreateDefaultConfig();
+    const TUniquePtr<FBeachShopConfig> ShopConfig = FBeachShopConfig::CreateDefaultConfig();
+    TBeachResourceDataHandler ResourceHandler; TBeachVanityDataHandler VanityHandler; TBeachShopDataHandler ShopHandler;
+    TestTrue(TEXT("Shop resource handler initializes"), ResourceHandler.Initialize({ResourceConfig.Get()}));
+    TestTrue(TEXT("Shop vanity handler initializes"), VanityHandler.Initialize({VanityConfig.Get()}));
+    TestTrue(TEXT("Shop handler initializes"), ShopHandler.Initialize({ShopConfig.Get()}));
+    const TBeachDataHandle<TBeachResourceData> Resource = ResourceHandler.CreateData(BeachConfigIds::ResourcePlayer);
+    const TBeachDataHandle<TBeachVanityData> Vanity = VanityHandler.CreateData(BeachConfigIds::VanityPlayer);
+    const TBeachDataHandle<TBeachShopData> Shop = ShopHandler.CreateData(BeachConfigIds::ShopDefault);
+    Resource->InitializeFromDefaults(*Defaults); Vanity->InitializeFromDefaults(*Defaults);
+    Resource->TryAdd(BeachResourceKey::Gold, 60.0); Resource->TryAdd(BeachResourceKey::NoodleToken, 1.0);
+    TBeachRewardService RewardService; RewardService.Bind(Resource.Get(), Vanity.Get());
+    TBeachShopLogic Logic; Logic.Bind(Shop.Get(), Resource.Get(), Vanity.Get(), &RewardService);
+    TestTrue(TEXT("Shop materializes five products"), Shop->GetItems().size() == 5);
+    const FName Wine(TEXT("Shop.Supply.RiceWine"));
+    TestTrue(TEXT("Wine is purchasable"), Shop->Find(Wine)->Action == EBeachShopItemAction::Buy);
+    TestTrue(TEXT("Wine purchase succeeds"), Logic.Purchase(Wine).bSuccess);
+    TestTrue(TEXT("Wine purchase deducts gold"), Resource->Get(BeachResourceKey::Gold) == 35.0);
+    TestTrue(TEXT("Wine purchase adds inventory"), Resource->Get(BeachResourceKey::SupplyRiceWine) == 2.0);
+    TestEqual(TEXT("Wine purchase counter increments"), Shop->Find(Wine)->PurchaseCount, 1);
+    const FName Skin(TEXT("Shop.Vanity.201"));
+    TestTrue(TEXT("Vanity purchase succeeds"), Logic.Purchase(Skin).bSuccess);
+    TestTrue(TEXT("Vanity purchase spends noodle token"), Resource->Get(BeachResourceKey::NoodleToken) == 0.0);
+    TestTrue(TEXT("Auto equip dresses new vanity"), Vanity->GetStatus(BeachResourceKey::Vanity201) == FBeachVanityStatus::DressOn);
+    TestTrue(TEXT("Owned vanity action becomes unequip"), Shop->Find(Skin)->Action == EBeachShopItemAction::Unequip);
+    TestTrue(TEXT("Shop action toggles vanity"), Logic.ExecuteAction(Skin));
+    TestTrue(TEXT("Vanity toggles to unlocked"), Vanity->GetStatus(BeachResourceKey::Vanity201) == FBeachVanityStatus::Unlock);
+    TestTrue(TEXT("Owned vanity action becomes equip"), Shop->Find(Skin)->Action == EBeachShopItemAction::Equip);
+    const FBeachCacheData Cache = Shop->ToCacheData();
+    const TBeachDataHandle<TBeachShopData> Loaded = ShopHandler.CreateData(BeachConfigIds::ShopDefault);
+    Loaded->ReloadData(Cache);
+    TestEqual(TEXT("Shop purchase count survives cache roundtrip"), Loaded->Find(Wine)->PurchaseCount, 1);
+    ResourceHandler.DestroyAllData(); VanityHandler.DestroyAllData(); ShopHandler.DestroyAllData();
+    TestTrue(TEXT("Shop handlers deinitialize"), ResourceHandler.Deinitialize() && VanityHandler.Deinitialize() && ShopHandler.Deinitialize());
     return true;
 }
 
