@@ -9,9 +9,7 @@ struct FBeachBestiaryEntryConfig
 {
     int32 EnemyKind = 0;
     int32 SortOrder = 0;
-    FString Name;
-    FString Description;
-    FString IconName;
+    const FBeachEnemyConfig* EnemyConfig = nullptr;
 };
 
 class FBeachBestiaryConfig final : public FBeachConfig

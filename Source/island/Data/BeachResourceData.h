@@ -7,7 +7,7 @@
 
 #include <unordered_map>
 
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FBeachResourceChangedEvent, int32, double, double);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FBeachResourceChangedEvent, int32, double);
 
 /** Long-lived numeric player resource table. */
 class TBeachResourceData final : public TBeachData<FBeachResourceConfig>
@@ -46,7 +46,7 @@ public:
     void OnDestroy() override
     {
         values.clear();
-        OnChangedEvent.Broadcast(0, 0.0, 0.0);
+        OnChangedEvent.Broadcast(0, 0.0);
         Base::OnDestroy();
     }
 

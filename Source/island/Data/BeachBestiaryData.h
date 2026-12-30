@@ -12,9 +12,7 @@ struct FBeachBestiaryEntryData
 {
     int32 EnemyKind = 0;
     int32 SortOrder = 0;
-    FString Name;
-    FString Description;
-    FString IconName;
+    const FBeachEnemyConfig* EnemyConfig = nullptr;
     int64 KillCount = 0;
     bool bUnlocked = false;
 };
@@ -62,9 +60,7 @@ protected:
                 FBeachBestiaryEntryData Entry;
                 Entry.EnemyKind = Source.EnemyKind;
                 Entry.SortOrder = Source.SortOrder;
-                Entry.Name = Source.Name;
-                Entry.Description = Source.Description;
-                Entry.IconName = Source.IconName;
+                Entry.EnemyConfig = Source.EnemyConfig;
                 entries.push_back(MoveTemp(Entry));
             }
         }

@@ -34,9 +34,7 @@ TUniquePtr<FBeachBestiaryConfig> FBeachBestiaryConfig::CreateDefaultConfig(const
             continue;
         }
         Entry.SortOrder = Entry.EnemyKind;
-        Entry.Name = Enemy->DisplayName;
-        Entry.Description = Enemy->Description;
-        Entry.IconName = Enemy->IconName;
+        Entry.EnemyConfig = Enemy;
         Entries.push_back(MoveTemp(Entry));
     }
     std::sort(Entries.begin(), Entries.end(), [](const FBeachBestiaryEntryConfig& A, const FBeachBestiaryEntryConfig& B)

@@ -334,7 +334,7 @@ private:
     void HandleCampaignDestroyedEvent();
     void HandleSupplyChangedEvent();
     void HandleSupplyDestroyedEvent();
-    void HandleResourceChangedEvent(int32 Key, double OldValue, double NewValue);
+    void HandleResourceChangedEvent(int32 Key, double Count);
     void UnbindStatusEvents();
     void UpdateTimePresentation();
     void UpdateCountdown();

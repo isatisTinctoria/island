@@ -1070,7 +1070,11 @@ void ABeachGameMode::ReturnToMenu()
     {
         Session->bRestartDirectly=false;
         Session->bReturnToMenu=true;
-        if (Session->Username.IsEmpty()) Session->Username=TEXT("旅客");
+        if (Session->Username.IsEmpty())
+        {
+            Session->Username=TEXT("旅客");
+            if (auto* OutGame=GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>()) OutGame->LoadProfile(Session->Username);
+        }
     }
     UGameplayStatics::SetGamePaused(this,false);
     UGameplayStatics::OpenLevel(this,FName(*UGameplayStatics::GetCurrentLevelName(this,true)));
@@ -1639,7 +1643,23 @@ void UBeachStatusWidget::HandleCampaignChangedEvent()
 void UBeachStatusWidget::HandleCampaignDestroyedEvent() { OnDestroy(); }
 void UBeachStatusWidget::HandleSupplyChangedEvent() { UpdateSupplies(); }
 void UBeachStatusWidget::HandleSupplyDestroyedEvent() { OnDestroy(); }
-void UBeachStatusWidget::HandleResourceChangedEvent(int32 Key, double OldValue, double NewValue) { UpdateProfileLabels(); }
+void UBeachStatusWidget::HandleResourceChangedEvent(int32 Key,double Count)
+{
+    if (OutGame.IsValid() && OutGame->GetResourceData())
+    {
+        if (Key==BeachResourceKey::Gold)
+        {
+            if (auto* Gold=Cast<UTextBlock>(GetWidgetFromName(TEXT("GoldLabel"))))
+                Gold->SetText(FText::FromString(FString::Printf(TEXT("金币 %d"),static_cast<int32>(Count))));
+        }
+        else if (Key>=BeachResourceKey::SupplyRiceWine && Key<=BeachResourceKey::SupplyBirds)
+        {
+            if (auto* Qty=Cast<UTextBlock>(GetWidgetFromName(*FString::Printf(TEXT("SupplyCount%d"),Key-BeachResourceKey::SupplyRiceWine))))
+                Qty->SetText(FText::FromString(FString::Printf(TEXT("%d"),static_cast<int32>(Count))));
+        }
+    }
+    else UpdateProfileLabels();
+}
 void UBeachStatusWidget::NativeConstruct()
 {
     Super::NativeConstruct();

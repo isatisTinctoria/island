@@ -398,7 +398,10 @@ bool ABeachIntroDirector::AcceptUsername(const FString& Name)
     Username=Valid;
     bNameAccepted=true;
     if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance()))
+    {
         Session->Username=Username;
+        if (auto* OutGame=GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>()) OutGame->LoadProfile(Username);
+    }
     StoryPage=0;
     StoryPageTime=0;
     StoryHoldTime=0;
@@ -843,7 +846,7 @@ void UBeachIntroWidget::HandleIntroDataChanged()
 {
     if (bShop || bBestiary) UpdateShopAndBestiary();
 }
-void UBeachIntroWidget::HandleIntroResourceChanged(int32 Key,double OldValue,double NewValue) { HandleIntroDataChanged(); }
+void UBeachIntroWidget::HandleIntroResourceChanged(int32 Key,double Count) { HandleIntroDataChanged(); }
 void UBeachIntroWidget::HandleIntroVanityChanged(int32 Key,int32 OldStatus,int32 NewStatus) { HandleIntroDataChanged(); }
 void UBeachIntroWidget::OnDestroy()
 {
@@ -1027,10 +1030,6 @@ void UBeachIntroWidget::UpdateShopAndBestiary()
     const TBeachShopData* Shop=OutGame->GetShopData();
     const TBeachVanityData* Vanity=OutGame->GetVanityData();
     const TBeachBestiaryData* Bestiary=OutGame->GetBestiaryData();
-    TArray<const FBeachEnemyConfig*> EnemyConfigs;
-    if (UGameInstance* GameInstance=UGameplayStatics::GetGameInstance(this))
-        if (const UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>())
-            EnemyConfigs=DataSubsystem->GetEnemyConfigs();
     SetText(TEXT("ShopBalance"),FString::Printf(TEXT("金币  %d     炸酱面  %d"),
         static_cast<int32>(Resource->Get(BeachResourceKey::Gold)),static_cast<int32>(Resource->Get(BeachResourceKey::NoodleToken))));
     for (int32 I=0;I<static_cast<int32>(EBeachSupply::Count);++I)
@@ -1045,10 +1044,8 @@ void UBeachIntroWidget::UpdateShopAndBestiary()
     int32 Discovered=0;
     for (int32 I=0;I<static_cast<int32>(EBeachEnemyKind::Count);++I)
     {
-        const FBeachEnemyConfig* EnemyConfig=nullptr;
-        for (const FBeachEnemyConfig* Candidate:EnemyConfigs)
-            if (Candidate && Candidate->GetConfigId()==BeachEnemyConfigId(static_cast<EBeachEnemyKind>(I))) { EnemyConfig=Candidate; break; }
         const FBeachBestiaryEntryData* Entry=Bestiary->FindByKind(I);
+        const FBeachEnemyConfig* EnemyConfig=Entry?Entry->EnemyConfig:nullptr;
         const bool bKnown=Entry && Entry->bUnlocked && EnemyConfig;
         if (bKnown) ++Discovered;
         SetText(*FString::Printf(TEXT("EnemyName%d"),I),bKnown?EnemyConfig->DisplayName:TEXT("？？？"));

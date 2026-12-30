@@ -28,6 +28,8 @@ public:
     virtual void Deinitialize() override;
 
     bool IsReady() const { return bReady; }
+    bool LoadProfile(const FString& Username);
+    const FString& GetCurrentProfileName() const { return CurrentProfileName; }
     TBeachResourceData* GetResourceData() const { return ResourceData.Pin().Get(); }
     TBeachVanityData* GetVanityData() const { return VanityData.Pin().Get(); }
     TBeachShopData* GetShopData() const { return ShopData.Pin().Get(); }
@@ -45,6 +47,8 @@ public:
 
 private:
     void ResetRuntime();
+    void HandleResourceChanged(int32 Key, double Count);
+    void HandleVanityChanged(int32 Key, int32 OldStatus, int32 NewStatus);
     const FBeachEnemyConfig* FindEnemyConfig(EBeachEnemyKind Kind) const;
 
     UPROPERTY() TObjectPtr<UBeachDataSubsystem> ConfigSubsystem;
@@ -63,4 +67,8 @@ private:
     TBeachBestiaryLogic BestiaryLogic;
     TBeachShopLogic ShopLogic;
     bool bReady = false;
+    FString CurrentProfileName;
+    FString CurrentSlot;
+    FDelegateHandle ResourceChangedHandle;
+    FDelegateHandle VanityChangedHandle;
 };

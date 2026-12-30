@@ -36,13 +36,6 @@ void UBeachOutGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         ResetRuntime();
         return;
     }
-    Backend = new FBeachSaveGameBackend(TEXT("BeachOutGame_V1"));
-    StorageManager = MakeUnique<FBeachStorageManager>();
-    if (!StorageManager->Initialize(Backend))
-    {
-        ResetRuntime();
-        return;
-    }
     ResourceData = ResourceHandler->CreateData(BeachConfigIds::ResourcePlayer, ResourceGuid);
     VanityData = VanityHandler->CreateData(BeachConfigIds::VanityPlayer, VanityGuid);
     ShopData = ShopHandler->CreateData(BeachConfigIds::ShopDefault, ShopGuid);
@@ -52,21 +45,47 @@ void UBeachOutGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
         ResetRuntime();
         return;
     }
-    FBeachCacheData Cache;
-    bool bNewSave = false;
-    if (StorageManager->TryGetCache(ResourceGuid, Cache)) ResourceData->ReloadData(Cache);
-    else { ResourceData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig()); bNewSave = true; }
-    if (StorageManager->TryGetCache(VanityGuid, Cache)) VanityData->ReloadData(Cache);
-    else { VanityData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig()); bNewSave = true; }
-    if (StorageManager->TryGetCache(ShopGuid, Cache)) ShopData->ReloadData(Cache);
-    else bNewSave = true;
-    if (StorageManager->TryGetCache(BestiaryGuid, Cache)) BestiaryData->ReloadData(Cache);
-    else bNewSave = true;
+    ResourceData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig());
+    VanityData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig());
     RewardService.Bind(ResourceData.Pin().Get(), VanityData.Pin().Get());
     BestiaryLogic.Bind(BestiaryData.Pin().Get(), &Statistics);
     ShopLogic.Bind(ShopData.Pin().Get(), ResourceData.Pin().Get(), VanityData.Pin().Get(), &RewardService);
+    ResourceChangedHandle=ResourceData->OnChangedEvent.AddUObject(this,&UBeachOutGameSubsystem::HandleResourceChanged);
+    VanityChangedHandle=VanityData->OnChangedEvent.AddUObject(this,&UBeachOutGameSubsystem::HandleVanityChanged);
     bReady = true;
+}
+
+bool UBeachOutGameSubsystem::LoadProfile(const FString& Username)
+{
+    if (!bReady || Username.IsEmpty() || !ResourceData.IsValid() || !VanityData.IsValid() || !ShopData.IsValid() || !BestiaryData.IsValid()) return false;
+    const FString Slot=FString::Printf(TEXT("BeachOutGameV1_%08x"),FCrc::StrCrc32(*Username));
+    if (CurrentSlot==Slot && StorageManager.IsValid() && StorageManager->IsInitialized()) return true;
+    if (StorageManager.IsValid() && StorageManager->IsInitialized())
+    {
+        if (StorageManager->IsDirtyForDisk()) StorageManager->FlushToDisk();
+        StorageManager->Shutdown();
+    }
+    StorageManager.Reset();
+    delete Backend;
+    Backend=new FBeachSaveGameBackend(Slot);
+    StorageManager=MakeUnique<FBeachStorageManager>();
+    if (!StorageManager->Initialize(Backend))
+    {
+        StorageManager.Reset(); delete Backend; Backend=nullptr; return false;
+    }
+    FBeachCacheData Cache;
+    bool bNewSave=false;
+    if (StorageManager->TryGetCache(ResourceGuid,Cache)) ResourceData->ReloadData(Cache);
+    else { ResourceData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig()); bNewSave=true; }
+    if (StorageManager->TryGetCache(VanityGuid,Cache)) VanityData->ReloadData(Cache);
+    else { VanityData->InitializeFromDefaults(*ConfigSubsystem->GetProfileDefaultsConfig()); bNewSave=true; }
+    if (StorageManager->TryGetCache(ShopGuid,Cache)) ShopData->ReloadData(Cache); else bNewSave=true;
+    if (StorageManager->TryGetCache(BestiaryGuid,Cache)) BestiaryData->ReloadData(Cache); else bNewSave=true;
+    CurrentProfileName=Username;
+    CurrentSlot=Slot;
+    ShopLogic.Refresh();
     if (bNewSave) SaveAll();
+    return true;
 }
 
 void UBeachOutGameSubsystem::Deinitialize()
@@ -79,6 +98,10 @@ void UBeachOutGameSubsystem::Deinitialize()
 void UBeachOutGameSubsystem::ResetRuntime()
 {
     bReady = false;
+    if (ResourceData.IsValid() && ResourceChangedHandle.IsValid()) ResourceData->OnChangedEvent.Remove(ResourceChangedHandle);
+    if (VanityData.IsValid() && VanityChangedHandle.IsValid()) VanityData->OnChangedEvent.Remove(VanityChangedHandle);
+    ResourceChangedHandle.Reset(); VanityChangedHandle.Reset();
+    CurrentProfileName.Empty(); CurrentSlot.Empty();
     if (StorageManager.IsValid() && StorageManager->IsInitialized())
     {
         if (StorageManager->IsDirtyForDisk()) StorageManager->FlushToDisk();
@@ -175,4 +198,14 @@ bool UBeachOutGameSubsystem::ExecuteShopAction(FName ProductId)
     const bool bChanged = ShopLogic.ExecuteAction(ProductId);
     if (bChanged) SaveAll();
     return bChanged;
+}
+
+void UBeachOutGameSubsystem::HandleResourceChanged(int32 Key,double Count)
+{
+    if (bReady) ShopLogic.Refresh();
+}
+
+void UBeachOutGameSubsystem::HandleVanityChanged(int32 Key,int32 OldStatus,int32 NewStatus)
+{
+    if (bReady) ShopLogic.Refresh();
 }

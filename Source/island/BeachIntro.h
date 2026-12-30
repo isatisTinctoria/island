@@ -183,7 +183,7 @@ private:
     void BuySupply(EBeachSupply Supply);
     void UpdateShopAndBestiary();
     void HandleIntroDataChanged();
-    void HandleIntroResourceChanged(int32 Key,double OldValue,double NewValue);
+    void HandleIntroResourceChanged(int32 Key,double Count);
     void HandleIntroVanityChanged(int32 Key,int32 OldStatus,int32 NewStatus);
     void UnbindDataEvents();
     UFUNCTION() void CloseOptions();

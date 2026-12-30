@@ -8,7 +8,7 @@ void TBeachResourceData::Change(int32 Key, double NewValue)
         return;
     }
     values[Key] = NewValue;
-    OnChangedEvent.Broadcast(Key, OldValue, NewValue);
+    OnChangedEvent.Broadcast(Key, NewValue);
 }
 
 bool TBeachResourceData::CanSpend(int32 Key, double Count) const
@@ -56,5 +56,5 @@ void TBeachResourceData::InitializeFromDefaults(const FBeachProfileDefaultsConfi
             values[Entry.Key] = Entry.Count;
         }
     }
-    OnChangedEvent.Broadcast(0, 0.0, 0.0);
+    OnChangedEvent.Broadcast(0, 0.0);
 }
