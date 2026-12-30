@@ -351,8 +351,9 @@ void ABeachIntroDirector::CreateIntroWidget()
 }
 void ABeachIntroDirector::RefreshSkin()
 {
-    auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
-    if (Balloon && Session && Session->Profile) Balloon->ApplySkin(Session->Profile->bSkinEquipped);
+    const UBeachOutGameSubsystem* OutGame=GetGameInstance()?GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
+    const TBeachVanityData* Vanity=OutGame?OutGame->GetVanityData():nullptr;
+    if (Balloon && Vanity) Balloon->ApplySkin(Vanity->GetStatus(BeachResourceKey::Vanity201)==FBeachVanityStatus::DressOn);
 }
 void ABeachIntroDirector::EnterMainMenu()
 {
@@ -706,7 +707,8 @@ void ABeachIntroDirector::BeginEpilogue()
         Mesh->SetSkeletalMeshAsset(LoadAsset<USkeletalMesh>(TEXT("/Game/QuantumCharacter/Mesh/SKM_QuantumCharacter.SKM_QuantumCharacter")));
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         if (auto* Anim=LoadAsset<UAnimationAsset>(TEXT("/Game/QuantumCharacter/Demo/Animations/A_MM_Walk_InPlace.A_MM_Walk_InPlace"))) Mesh->PlayAnimation(Anim,true);
-        if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance());Session && Session->Profile && Session->Profile->bSkinEquipped)
+        if (const UBeachOutGameSubsystem* OutGame=GetGameInstance()?GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
+            OutGame && OutGame->GetVanityData() && OutGame->GetVanityData()->GetStatus(BeachResourceKey::Vanity201)==FBeachVanityStatus::DressOn)
             for (int32 I=0;I<Mesh->GetNumMaterials();++I)
                 if (GetNameSafe(Mesh->GetMaterial(I)).Contains(TEXT("Shirt")))
                     Mesh->SetMaterial(I,LoadAsset<UMaterialInterface>(TEXT("/Game/BeachDefense/Materials/M_TravellerSkin.M_TravellerSkin")));
