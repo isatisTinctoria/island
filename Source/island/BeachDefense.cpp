@@ -1809,37 +1809,4 @@ void ABeachHUD::DrawHUD()
         DrawRect(FLinearColor(.02f,.025f,.03f,.85f),X-39,Y+31,78,6);
         DrawRect(Color,X-37,Y+32,74*HitTargetHealth,4);
     }
-    if (Status) return;
-    auto* GM = Mode(this);
-    if (!GM || !GM->IsCombatActive() || !Canvas) return;
-    const float W = Canvas->ClipX, H = Canvas->ClipY, X = W*.5f, Y = H*.5f;
-    const FLinearColor White(.9,.96,1), Amber(1,.63,.22), Dark(.018,.031,.04,.84);
-    DrawRect(Dark,24,24,280,124);
-    DrawText(TEXT("ISLAND  /  COASTAL DEFENCE"),Amber,38,33,GEngine->GetSmallFont(),1.05);
-    DrawText(FString::Printf(TEXT("WAVE  %02d / %02d"),GM->GetWave(),GM->GetTotalWaves()),White,38,57,GEngine->GetMediumFont(),1.2);
-    DrawText(FString::Printf(TEXT("KILLS  %03d     HOSTILES  %02d"),GM->GetKills(),GM->GetActiveEnemies()+GM->GetRemaining()),White,38,96,GEngine->GetSmallFont(),1.1);
-    DrawRect(Dark,W-305,24,281,88);
-    DrawText(FString::Printf(TEXT("BASE INTEGRITY    %03d%%"),FMath::RoundToInt(GM->GetHealth())),White,W-290,35,GEngine->GetSmallFont(),1.1);
-    DrawRect(FLinearColor(.1,.13,.14),W-290,65,251,16);
-    DrawRect(GM->GetHealth()>30?FLinearColor(.18,.75,.56):FLinearColor(1,.19,.14),W-290,65,251*GM->GetHealth()/GM->GetMaxHealth(),16);
-    for (int i=1;i<5;++i) DrawRect(Dark,W-290+251*i/5,65,2,16);
-    if (!GM->IsFinished())
-    {
-        DrawLine(X-18,Y,X-6,Y,White,2); DrawLine(X+6,Y,X+18,Y,White,2);
-        DrawLine(X,Y-18,X,Y-6,White,2); DrawLine(X,Y+6,X,Y+18,White,2);
-        DrawRect(Amber,X-1,Y-1,2,2);
-        DrawText(TEXT("MOUSE  AIM     LMB  FIRE     RMB  OPTICS"),White,28,H-45,GEngine->GetSmallFont(),1);
-        if (GM->GetRemaining()==0 && GM->GetActiveEnemies()==0) {
-            const FString Tip = FString::Printf(TEXT("下一波　%d"),FMath::Max(0,FMath::CeilToInt(GM->GetNextWaveRemainingSeconds())));
-            DrawRect(Dark,X-136,100,272,36); DrawText(Tip,Amber,X-105,108,GEngine->GetSmallFont(),1.2);
-        }
-    }
-    else
-    {
-        DrawRect(FLinearColor(.005,.012,.018,.86),0,0,W,H);
-        DrawText(GM->IsVictory()?TEXT("COAST SECURED"):TEXT("DEFENCE BREACHED"),GM->IsVictory()?White:Amber,X-200,Y-100,GEngine->GetLargeFont(),1.5);
-        DrawText(FString::Printf(TEXT("KILLS  %d    /    WAVE  %d"),GM->GetKills(),GM->GetWave()),White,X-120,Y-28,GEngine->GetMediumFont(),1.2);
-        DrawRect(Amber,X-135,Y+38,270,52);
-        DrawText(TEXT("PRESS R TO REDEPLOY"),Dark,X-117,Y+53,GEngine->GetSmallFont(),1.3);
-    }
 }
