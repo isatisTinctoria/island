@@ -7,6 +7,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Logic/BeachLogicCluster.h"
 #include "System/BeachDataSubsystem.h"
+#include "System/BeachOutGameSubsystem.h"
+#include "Resource/BeachResourceKeys.h"
 #include "Components/TextBlock.h"
 #include "Components/ProgressBar.h"
 #include "Components/Button.h"
@@ -1575,6 +1577,7 @@ void UBeachStatusWidget::Reload(UBeachLogicCluster* InLogic,const TBeachCampaign
     Logic=InLogic;
     Campaign=InCampaign?InCampaign:(Logic?Logic->GetCampaignData():nullptr);
     SupplyData=InSupply?InSupply:(Logic?Logic->GetSupplyData():nullptr);
+    OutGame=GetGameInstance()?GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
     bShowingResult=false;
     if (Campaign)
     {
@@ -1585,6 +1588,10 @@ void UBeachStatusWidget::Reload(UBeachLogicCluster* InLogic,const TBeachCampaign
     {
         SupplyChangedHandle=SupplyData->OnChangedEvent.AddUObject(this,&UBeachStatusWidget::HandleSupplyChangedEvent);
         SupplyDestroyedHandle=SupplyData->OnDestroyedEvent.AddUObject(this,&UBeachStatusWidget::HandleSupplyDestroyedEvent);
+    }
+    if (OutGame.IsValid() && OutGame->GetResourceData())
+    {
+        ResourceChangedHandle=OutGame->GetResourceData()->OnChangedEvent.AddUObject(this,&UBeachStatusWidget::HandleResourceChangedEvent);
     }
     UpdateScore();
     UpdateIntegrity();
@@ -1608,6 +1615,11 @@ void UBeachStatusWidget::UnbindStatusEvents()
     CampaignDestroyedHandle.Reset();
     SupplyChangedHandle.Reset();
     SupplyDestroyedHandle.Reset();
+    if (OutGame.IsValid() && OutGame->GetResourceData() && ResourceChangedHandle.IsValid())
+    {
+        OutGame->GetResourceData()->OnChangedEvent.Remove(ResourceChangedHandle);
+    }
+    ResourceChangedHandle.Reset();
 }
 void UBeachStatusWidget::OnDestroy()
 {
@@ -1615,6 +1627,7 @@ void UBeachStatusWidget::OnDestroy()
     Campaign=nullptr;
     SupplyData=nullptr;
     Logic=nullptr;
+    OutGame.Reset();
     bShowingResult=false;
 }
 void UBeachStatusWidget::HandleCampaignChangedEvent()
@@ -1628,6 +1641,7 @@ void UBeachStatusWidget::HandleCampaignChangedEvent()
 void UBeachStatusWidget::HandleCampaignDestroyedEvent() { OnDestroy(); }
 void UBeachStatusWidget::HandleSupplyChangedEvent() { UpdateSupplies(); }
 void UBeachStatusWidget::HandleSupplyDestroyedEvent() { OnDestroy(); }
+void UBeachStatusWidget::HandleResourceChangedEvent(int32 Key, double OldValue, double NewValue) { UpdateProfileLabels(); }
 void UBeachStatusWidget::NativeConstruct()
 {
     Super::NativeConstruct();
@@ -1639,7 +1653,6 @@ void UBeachStatusWidget::NativeTick(const FGeometry& Geometry, float DeltaSecond
 {
     Super::NativeTick(Geometry,DeltaSeconds);
     RefreshStatus();
-    UpdateProfileLabels();
     UpdateTimePresentation();
 }
 void UBeachStatusWidget::UpdateScore()
@@ -1691,15 +1704,13 @@ void UBeachStatusWidget::UpdateSupplies()
 }
 void UBeachStatusWidget::UpdateProfileLabels()
 {
-    auto* GM=Mode(this);
-    auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
-    if (!GM || !Session || !Session->Profile) return;
-    const auto* Profile=Session->Profile.Get();
+    if (!OutGame.IsValid() || !OutGame->GetResourceData()) return;
+    const TBeachResourceData* Resource=OutGame->GetResourceData();
     if (auto* Gold=Cast<UTextBlock>(GetWidgetFromName(TEXT("GoldLabel"))))
-        Gold->SetText(FText::FromString(FString::Printf(TEXT("金币 %d"),Profile->Gold)));
+        Gold->SetText(FText::FromString(FString::Printf(TEXT("金币 %d"),static_cast<int32>(Resource->Get(BeachResourceKey::Gold)))));
     for (int32 I=0;I<4;++I)
         if (auto* Qty=Cast<UTextBlock>(GetWidgetFromName(*FString::Printf(TEXT("SupplyCount%d"),I))))
-            Qty->SetText(FText::FromString(FString::Printf(TEXT("%d"),Profile->Supplies[I])));
+            Qty->SetText(FText::FromString(FString::Printf(TEXT("%d"),static_cast<int32>(Resource->Get(BeachResourceKey::SupplyRiceWine+I)))));
 }
 void UBeachStatusWidget::UpdateBattleStatus()
 {

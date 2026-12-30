@@ -334,6 +334,7 @@ private:
     void HandleCampaignDestroyedEvent();
     void HandleSupplyChangedEvent();
     void HandleSupplyDestroyedEvent();
+    void HandleResourceChangedEvent(int32 Key, double OldValue, double NewValue);
     void UnbindStatusEvents();
     void UpdateTimePresentation();
     void UpdateCountdown();
@@ -346,6 +347,8 @@ private:
     FDelegateHandle CampaignDestroyedHandle;
     FDelegateHandle SupplyChangedHandle;
     FDelegateHandle SupplyDestroyedHandle;
+    FDelegateHandle ResourceChangedHandle;
+    TWeakObjectPtr<class UBeachOutGameSubsystem> OutGame;
     bool bShowingResult = false;
 };
 
