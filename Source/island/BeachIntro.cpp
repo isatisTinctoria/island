@@ -1043,51 +1043,61 @@ void UBeachIntroWidget::BuyBirds() { BuySupply(EBeachSupply::Birds); }
 void UBeachIntroWidget::BackToMenu() { if (Director) Director->ReturnToMenu(); }
 void UBeachIntroWidget::BuySupply(EBeachSupply Supply)
 {
-    auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
-    if (!Session) return;
-    SetText(TEXT("ShopMessage"),Session->Purchase(Supply)?TEXT("购买成功"):TEXT("金币不足"));
+    UBeachOutGameSubsystem* OutGame=GetGameInstance()?GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
+    if (!OutGame) return;
+    static const TCHAR* Ids[]={TEXT("Shop.Supply.RiceWine"),TEXT("Shop.Supply.SpicyNoodles"),TEXT("Shop.Supply.Firestorm"),TEXT("Shop.Supply.Birds")};
+    const int32 Index=static_cast<int32>(Supply);
+    const FBeachPurchaseResult Result=OutGame->PurchaseProduct(FName(Ids[FMath::Clamp(Index,0,3)]));
+    SetText(TEXT("ShopMessage"),Result.bSuccess?TEXT("购买成功"):
+        Result.Failure==EBeachPurchaseFailure::InsufficientCurrency?TEXT("金币不足"):TEXT("暂时无法购买"));
     UpdateShopAndBestiary();
 }
 void UBeachIntroWidget::BuySkin()
 {
-    auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
-    if (!Session || !Session->Profile) return;
-    if (Session->Profile->bSkinUnlocked)
-    {
-        Session->ToggleSkin();
-        SetText(TEXT("ShopMessage"),Session->Profile->bSkinEquipped?TEXT("已装备皮肤"):TEXT("已恢复默认服装"));
-    }
-    else SetText(TEXT("ShopMessage"),Session->ExchangeSkin()?TEXT("已兑换并装备"):TEXT("需要一份通关奖励炸酱面"));
+    UBeachOutGameSubsystem* OutGame=GetGameInstance()?GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
+    if (!OutGame || !OutGame->GetVanityData() || !OutGame->GetShopData()) return;
+    const FName ProductId(TEXT("Shop.Vanity.201"));
+    const bool bOwned=OutGame->GetVanityData()->GetStatus(BeachResourceKey::Vanity201)!=FBeachVanityStatus::Lock;
+    const bool bChanged=bOwned?OutGame->ExecuteShopAction(ProductId):OutGame->PurchaseProduct(ProductId).bSuccess;
+    const bool bDressed=OutGame->GetVanityData()->GetStatus(BeachResourceKey::Vanity201)==FBeachVanityStatus::DressOn;
+    SetText(TEXT("ShopMessage"),bChanged?(bDressed?TEXT("已装备皮肤"):TEXT("已恢复默认服装")):TEXT("需要一份通关奖励炸酱面"));
     if (Director) Director->RefreshSkin();
     UpdateShopAndBestiary();
 }
 void UBeachIntroWidget::UpdateShopAndBestiary()
 {
-    auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
-    if (!Session || !Session->Profile) return;
-    auto* Profile=Session->Profile.Get();
+    UBeachOutGameSubsystem* OutGame=GetGameInstance()?GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
+    if (!OutGame || !OutGame->GetResourceData() || !OutGame->GetShopData() || !OutGame->GetVanityData() || !OutGame->GetBestiaryData()) return;
+    const TBeachResourceData* Resource=OutGame->GetResourceData();
+    const TBeachShopData* Shop=OutGame->GetShopData();
+    const TBeachVanityData* Vanity=OutGame->GetVanityData();
+    const TBeachBestiaryData* Bestiary=OutGame->GetBestiaryData();
     TArray<const FBeachEnemyConfig*> EnemyConfigs;
     if (UGameInstance* GameInstance=UGameplayStatics::GetGameInstance(this))
         if (const UBeachDataSubsystem* DataSubsystem=GameInstance->GetSubsystem<UBeachDataSubsystem>())
             EnemyConfigs=DataSubsystem->GetEnemyConfigs();
-    SetText(TEXT("ShopBalance"),FString::Printf(TEXT("金币  %d     炸酱面  %d"),Profile->Gold,Profile->NoodleTokens));
+    SetText(TEXT("ShopBalance"),FString::Printf(TEXT("金币  %d     炸酱面  %d"),
+        static_cast<int32>(Resource->Get(BeachResourceKey::Gold)),static_cast<int32>(Resource->Get(BeachResourceKey::NoodleToken))));
     for (int32 I=0;I<static_cast<int32>(EBeachSupply::Count);++I)
     {
-        const FBeachSupplySpec& Spec=BeachSupplySpec(static_cast<EBeachSupply>(I));
-        SetText(*FString::Printf(TEXT("ItemOwned%d"),I),FString::Printf(TEXT("%d 金币　持有 %d"),Spec.Price,Profile->Supplies[I]));
+        const FBeachShopItemData* Product=I<static_cast<int32>(Shop->GetItems().size())?&Shop->GetItems()[I]:nullptr;
+        const int32 Price=Product && !Product->Costs.empty()?static_cast<int32>(Product->Costs[0].Count):0;
+        SetText(*FString::Printf(TEXT("ItemOwned%d"),I),FString::Printf(TEXT("%d 金币　持有 %d"),Price,static_cast<int32>(Resource->Get(BeachResourceKey::SupplyRiceWine+I))));
     }
-    SetText(TEXT("SkinOwned"),Profile->bSkinUnlocked?(Profile->bSkinEquipped?TEXT("已拥有 · 正在装备"):TEXT("已拥有")):TEXT("兑换需要 1 份炸酱面"));
-    SetText(TEXT("BuySkin_Label"),Profile->bSkinUnlocked?(Profile->bSkinEquipped?TEXT("卸下"):TEXT("装备")):TEXT("兑换"));
+    const int32 SkinStatus=Vanity->GetStatus(BeachResourceKey::Vanity201);
+    SetText(TEXT("SkinOwned"),SkinStatus==FBeachVanityStatus::Lock?TEXT("兑换需要 1 份炸酱面"):SkinStatus==FBeachVanityStatus::DressOn?TEXT("已拥有 · 正在装备"):TEXT("已拥有"));
+    SetText(TEXT("BuySkin_Label"),SkinStatus==FBeachVanityStatus::Lock?TEXT("兑换"):SkinStatus==FBeachVanityStatus::DressOn?TEXT("卸下"):TEXT("装备"));
     int32 Discovered=0;
     for (int32 I=0;I<static_cast<int32>(EBeachEnemyKind::Count);++I)
     {
         const FBeachEnemyConfig* EnemyConfig=nullptr;
         for (const FBeachEnemyConfig* Candidate:EnemyConfigs)
             if (Candidate && Candidate->GetConfigId()==BeachEnemyConfigId(static_cast<EBeachEnemyKind>(I))) { EnemyConfig=Candidate; break; }
-        const bool bKnown=Profile->EnemyKills[I]>0 && EnemyConfig;
+        const FBeachBestiaryEntryData* Entry=Bestiary->FindByKind(I);
+        const bool bKnown=Entry && Entry->bUnlocked && EnemyConfig;
         if (bKnown) ++Discovered;
         SetText(*FString::Printf(TEXT("EnemyName%d"),I),bKnown?EnemyConfig->DisplayName:TEXT("？？？"));
-        SetText(*FString::Printf(TEXT("EnemyStats%d"),I),bKnown?FString::Printf(TEXT("生命 %.0f　速度 %.0f　金币 %d　击败 %d"),EnemyConfig->MaxHealth,EnemyConfig->MoveSpeed,EnemyConfig->GoldReward,Profile->EnemyKills[I]):TEXT("生命 ？？　速度 ？？　金币 ？？"));
+        SetText(*FString::Printf(TEXT("EnemyStats%d"),I),bKnown?FString::Printf(TEXT("生命 %.0f　速度 %.0f　金币 %d　击败 %lld"),EnemyConfig->MaxHealth,EnemyConfig->MoveSpeed,EnemyConfig->GoldReward,Entry->KillCount):TEXT("生命 ？？　速度 ？？　金币 ？？"));
         SetText(*FString::Printf(TEXT("EnemyDesc%d"),I),bKnown?EnemyConfig->Description:TEXT("首次击败后解锁"));
         if (auto* Image=Cast<UImage>(GetWidgetFromName(*FString::Printf(TEXT("EnemyIcon%d"),I))))
             Image->SetColorAndOpacity(bKnown?FLinearColor::White:FLinearColor(.13f,.13f,.13f,.65f));
