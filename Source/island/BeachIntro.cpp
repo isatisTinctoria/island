@@ -1,6 +1,8 @@
 #include "BeachIntro.h"
 #include "BeachDefense.h"
 #include "System/BeachDataSubsystem.h"
+#include "System/BeachOutGameSubsystem.h"
+#include "Resource/BeachResourceKeys.h"
 
 #include "Animation/AnimationAsset.h"
 #include "Blueprint/WidgetTree.h"
@@ -291,9 +293,16 @@ void ABeachIntroDirector::Initialize(ABeachGameMode* InMode, ABeachTurret* InTur
             Username=Session->Username;
             Session->Profile->Gold=300;
             Session->Profile->NoodleTokens=1;
-            Session->Profile->bSkinUnlocked=false;
-            Session->Profile->bSkinEquipped=false;
-            for (int32 I=0;I<Session->Profile->EnemyKills.Num();++I) Session->Profile->EnemyKills[I]=I<2?1:0;
+        Session->Profile->bSkinUnlocked=false;
+        Session->Profile->bSkinEquipped=false;
+        for (int32 I=0;I<Session->Profile->EnemyKills.Num();++I) Session->Profile->EnemyKills[I]=I<2?1:0;
+        if (auto* OutGame=GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>())
+            if (auto* Resource=OutGame->GetResourceData())
+            {
+                Resource->SetValue(BeachResourceKey::Gold,300.0);
+                Resource->SetValue(BeachResourceKey::NoodleToken,1.0);
+                for (int32 I=0;I<4;++I) Resource->SetValue(BeachResourceKey::SupplyRiceWine+I,1.0);
+            }
         }
         SpawnBalloon(); MoveAirship(AirStart); PC->SetViewTarget(this); CreateIntroWidget(); EnterMainMenu();
         return;

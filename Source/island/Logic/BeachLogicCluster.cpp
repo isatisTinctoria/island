@@ -4,6 +4,8 @@
 #include "BeachIntro.h"
 #include "Config/BeachConfigIds.h"
 #include "System/BeachDataSubsystem.h"
+#include "System/BeachOutGameSubsystem.h"
+#include "Resource/BeachResourceKeys.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBeachLogicCluster, Log, All);
 
@@ -34,6 +36,13 @@ void UBeachLogicCluster::Initialize(UBeachDataSubsystem* InDataSubsystem)
     }
 
     DataSubsystem = InDataSubsystem;
+    OutGameSubsystem = OwnerGameMode->GetGameInstance()?OwnerGameMode->GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
+    if (!OutGameSubsystem.IsValid() || !OutGameSubsystem->IsReady())
+    {
+        UE_LOG(LogBeachLogicCluster, Error, TEXT("BEACH_LOGIC_NOT_READY outgame subsystem unavailable"));
+        DataSubsystem.Reset();
+        return;
+    }
     EnemyHandler = MakeUnique<TBeachEnemyDataHandler>();
     TurretHandler = MakeUnique<TBeachTurretDataHandler>();
     ProjectileHandler = MakeUnique<TBeachProjectileDataHandler>();
@@ -514,11 +523,6 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply)
         return;
     }
 
-    UBeachTravelSession* Session = Cast<UBeachTravelSession>(GameMode->GetGameInstance());
-    if (!Session || !Session->Profile)
-    {
-        return;
-    }
     if (Supply == EBeachSupply::RiceWine
         && CampaignData->GetHealth() >= CampaignData->GetMaxHealth()
         && !SupplyData->IsWebActive())
@@ -536,7 +540,7 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply)
         SetSupplyMessage(TEXT("飞鸟大招仅可用于空战"));
         return;
     }
-    if (!Session->Consume(Supply))
+    if (!OutGameSubsystem.IsValid() || !OutGameSubsystem->TryConsumeSupply(Supply))
     {
         SetSupplyMessage(TEXT("物资不足，可在商店购买"));
         return;
@@ -579,7 +583,7 @@ void UBeachLogicCluster::UseSupply(EBeachSupply Supply)
         Display,
         TEXT("CAMPAIGN_SUPPLY used=%d gold=%d"),
         static_cast<int32>(Supply),
-        Session->Profile->Gold);
+        OutGameSubsystem.IsValid()&&OutGameSubsystem->GetResourceData()?static_cast<int32>(OutGameSubsystem->GetResourceData()->Get(BeachResourceKey::Gold)):0);
 }
 
 int32 UBeachLogicCluster::ApplyAreaSkillTargets(EBeachSupply Supply, const TArray<FGuid>& TargetGuids)
@@ -644,13 +648,7 @@ void UBeachLogicCluster::EndMatchResult(bool bWon)
 
     if (bWon)
     {
-        if (ABeachGameMode* GameMode = OwnerGameMode.Get())
-        {
-            if (UBeachTravelSession* Session = Cast<UBeachTravelSession>(GameMode->GetGameInstance()))
-            {
-                Session->AwardNoodles();
-            }
-        }
+        if (OutGameSubsystem.IsValid()) OutGameSubsystem->ReportVictoryReward();
     }
     OnMatchEndedEvent.Broadcast(bWon);
 }
@@ -683,13 +681,7 @@ void UBeachLogicCluster::ResolveWaveEnemy(const TBeachDataHandle<const TBeachEne
 
     if (bKilled)
     {
-        if (ABeachGameMode* GameMode = OwnerGameMode.Get())
-        {
-            if (UBeachTravelSession* Session = Cast<UBeachTravelSession>(GameMode->GetGameInstance()))
-            {
-                Session->RecordKill(Kind);
-            }
-        }
+        if (OutGameSubsystem.IsValid()) OutGameSubsystem->ReportEnemyKilled(Kind,1.0);
     }
 
     Enemy->MarkResolved(bKilled);

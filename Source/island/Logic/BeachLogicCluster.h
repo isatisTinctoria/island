@@ -140,6 +140,7 @@ private:
 
     TWeakObjectPtr<ABeachGameMode> OwnerGameMode;
     TWeakObjectPtr<UBeachDataSubsystem> DataSubsystem;
+    TWeakObjectPtr<class UBeachOutGameSubsystem> OutGameSubsystem;
     TUniquePtr<FBeachStorageManager> StorageManager;
     TUniquePtr<TBeachEnemyDataHandler> EnemyHandler;
     TUniquePtr<TBeachTurretDataHandler> TurretHandler;
