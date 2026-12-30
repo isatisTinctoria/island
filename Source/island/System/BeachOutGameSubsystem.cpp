@@ -58,7 +58,7 @@ void UBeachOutGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 bool UBeachOutGameSubsystem::LoadProfile(const FString& Username)
 {
     if (!bReady || Username.IsEmpty() || !ResourceData.IsValid() || !VanityData.IsValid() || !ShopData.IsValid() || !BestiaryData.IsValid()) return false;
-    const FString Slot=FString::Printf(TEXT("BeachOutGameV1_%08x"),FCrc::StrCrc32(*Username));
+    const FString Slot=MakeProfileSlot(Username);
     if (CurrentSlot==Slot && StorageManager.IsValid() && StorageManager->IsInitialized()) return true;
     if (StorageManager.IsValid() && StorageManager->IsInitialized())
     {
@@ -86,6 +86,11 @@ bool UBeachOutGameSubsystem::LoadProfile(const FString& Username)
     ShopLogic.Refresh();
     if (bNewSave) SaveAll();
     return true;
+}
+
+FString UBeachOutGameSubsystem::MakeProfileSlot(const FString& Username)
+{
+    return FString::Printf(TEXT("BeachOutGameV1_%08x"),FCrc::StrCrc32(*Username));
 }
 
 void UBeachOutGameSubsystem::Deinitialize()

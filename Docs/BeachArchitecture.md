@@ -231,8 +231,9 @@ MakeShared<TData>()
 内存 shadow 与 dirty 状态保留，可重试。每帧写盘被明确禁止为默认策略：
 仅在关键结算、检查点、暂停或退出前等逻辑决定的时点调用 `FlushToDisk()`。
 
-当前 `UBeachTravelSession` 的旧 `USaveGame` 仍直接保存玩家档案；尚未迁移到
-`FBeachStorageManager`。
+局外玩家档案现已使用独立的 `UBeachProfileSaveGame`（version 1）并由
+`FBeachSaveGameBackend` 接入 `FBeachStorageManager`。存档槽由用户名 CRC32 派生，
+无旧存档迁移；旧 `UBeachTravelSession` 档案资源 API 已删除。
 
 ## 事件与逻辑现状
 
@@ -346,16 +347,17 @@ MakeShared<TData>()
   销毁后弱句柄失效，下一次 UI 更新自然显示为非活动。分数、基地生命、结果面板、
   Supply 状态变化等离散状态仍通过 Campaign/Supply 事件刷新；`RefreshStatus()`
   继续承担蓝图视觉表演。
-- 旧 Profile 的金币/补给数量标签仍由 `NativeTick` 读取旧实现，按决定不改局外资源语义。
+- StatusWidget 的金币/补给数量已由 ResourceData 变化事件更新，不再在 Tick 中读取旧 Profile。
 
-待后续讨论（本轮明确不改）：
+- 已完成的局外资源边界：Logic 通过 OutGameSubsystem 消耗补给、上报击杀与胜利奖励；
+  Resource/Vanity/Reward/Shop/TaskStatistics/Bestiary 均由 GameInstance 长期持有。
+  存档按用户名隔离，旧 Profile 资源 API 不再存在。
 
-- 玩家存档与资源模块保持旧实现；Logic 仍直接调用旧 `UBeachTravelSession`
-  的 Consume/RecordKill/AwardNoodles；商店/背包/金币/存档读取均属于局外资源，
-  留待后续决定接口端口或领域事件适配。
+仍属后续独立任务：
+
 - HUD/Widget 视觉重构与 Canvas fallback 的即时绘制另行讨论；Intro/Radar 的 Tick
   用于导演/世界实时表现查询，不属于战斗数据轮询。
-- 经济、背包数量、资源与序章迁移，以及蓝图资产旧命名统一，留待后续。
+- 独立 WBP_Shop/WBP_Bestiary 视觉树资产拆分、序章表现重构与蓝图旧命名统一留待后续。
 
 ## 验证命令与结果
 

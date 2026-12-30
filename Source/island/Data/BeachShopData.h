@@ -51,6 +51,8 @@ class TBeachShopData final : public TBeachData<FBeachShopConfig>
 
 public:
     const std::vector<FBeachShopItemData>& GetItems() const { return items; }
+    /** Mutation is restricted to the owning ShopLogic refresh path. */
+    std::vector<FBeachShopItemData>& GetMutableItems() { return items; }
     FBeachShopItemData* FindMutable(FName ProductId);
     const FBeachShopItemData* Find(FName ProductId) const;
     bool IncrementPurchaseCount(FName ProductId);

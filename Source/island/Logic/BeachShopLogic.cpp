@@ -72,7 +72,7 @@ void TBeachShopLogic::RefreshItem(FBeachShopItemData& Item) const
 void TBeachShopLogic::Refresh()
 {
     if (!Data) return;
-    for (FBeachShopItemData& Item : const_cast<std::vector<FBeachShopItemData>&>(Data->GetItems()))
+    for (FBeachShopItemData& Item : Data->GetMutableItems())
     {
         RefreshItem(Item);
     }

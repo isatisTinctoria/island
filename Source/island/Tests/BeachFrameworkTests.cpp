@@ -37,6 +37,7 @@
 #include "Storage/BeachStorageManager.h"
 #include "Storage/BeachSaveGameBackend.h"
 #include "Storage/BeachProfileSaveGame.h"
+#include "System/BeachOutGameSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Time/BeachDateTime.h"
 #include "Time/BeachSessionClock.h"
@@ -1169,6 +1170,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FBeachSaveGameBackendTest::RunTest(const FString& Parameters)
 {
+    const FString AliceSlot=UBeachOutGameSubsystem::MakeProfileSlot(TEXT("Alice"));
+    TestEqual(TEXT("Profile slot is deterministic for the same username"),UBeachOutGameSubsystem::MakeProfileSlot(TEXT("Alice")),AliceSlot);
+    TestNotEqual(TEXT("Different usernames map to different profile slots"),AliceSlot,UBeachOutGameSubsystem::MakeProfileSlot(TEXT("Bob")));
+    TestTrue(TEXT("Profile slot has the versioned prefix"),AliceSlot.StartsWith(TEXT("BeachOutGameV1_")));
     const FString Token = FGuid::NewGuid().ToString(EGuidFormats::Digits);
     const FString Slot = FString::Printf(TEXT("BeachAutoTest_%s"), *Token);
     const FString OtherSlot = Slot + TEXT("_Other");

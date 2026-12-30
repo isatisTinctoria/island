@@ -29,6 +29,7 @@ public:
 
     bool IsReady() const { return bReady; }
     bool LoadProfile(const FString& Username);
+    static FString MakeProfileSlot(const FString& Username);
     const FString& GetCurrentProfileName() const { return CurrentProfileName; }
     TBeachResourceData* GetResourceData() const { return ResourceData.Pin().Get(); }
     TBeachVanityData* GetVanityData() const { return VanityData.Pin().Get(); }
