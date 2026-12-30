@@ -1,9 +1,13 @@
 # 海岛防御架构现状
 
-当前分支 `dev-0.1.0` 已完成“基础框架 + 数据缓存与存储基础层 + 敌人/炮台/炮弹
-数据迁移 + 关卡波次与结算逻辑迁移 + 补给/Buff 运行时状态迁移 + 局内战斗数值配置化收尾
-+ DataHandler 强所有权/弱句柄 + 具体对象 XxxEvent + 刷怪请求与范围技能/阶段切换事件化”。
-玩家存档、序章和大部分 UI 仍在旧代码中运行；经济/旧存档端口尚未迁移。
+当前分支 `dev-0.1.0`。局内战斗与局外资源系统重构均已完成：
+Resource / Vanity / Reward / Shop / TaskStatistics / Bestiary；
+按用户名的独立新存档槽、StorageManager + USaveGame 后端、默认档配置；
+战斗补给、击杀、胜利奖励全部接入新局外服务；
+旧 UBeachProfileSave 与 TravelSession 旧资源 API 已删除；
+商品全部属性在 ShopConfig 配置化；独立 Shop/Bestiary 控制 Widget 按打开/关闭生命周期创建销毁。
+本文后续较早阶段出现的“旧 Profile 仍在使用 / 旧存档未迁移 / 玩家经济暂缓”等描述均为历史背景，
+与最终状态冲突时以本段与文末“最终收尾状态”为准。
 
 ## 分层
 
@@ -408,7 +412,17 @@ MakeShared<TData>()
   ExchangeSkin/ToggleSkin 已删除；TravelSession 仅保留 Username/AimSensitivity/跳转标志。
 - StatusWidget 资源标签已改订阅 ResourceData；IntroWidget 的商店/图鉴/皮肤按钮与
   皮肤外观已改读新 ShopData/BestiaryData/VanityData/ResourceData。
-- 当前 UI 仍有 IntroWidget 内嵌的商店/图鉴面板，独立临时生命周期 ShopWidget/BestiaryWidget
-  尚未实现；这是局外收尾最后的主要结构项。
-- 验证：编译成功；13 项自动化通过；`-BeachCampaignUITest` 购买/图鉴/皮肤/3 次补给通过；
-  完整 `-BeachDemo` 通过：`victory=1 kills=83 health=100`、`spawns=83`、0 错误。
+- 商品名称/描述/图标/价格/奖励/限购/AutoEquip 全部在 `FBeachShopConfig`；旧
+  `FBeachSupplySpec/BeachSupplySpec` 已删除，BuildCommandlet 也改读 ShopConfig。
+- 存档槽按用户名 CRC32 生成 `BeachOutGameV1_<crc>`；`LoadProfile(Username)` 在确认用户名后
+  建立 backend/StorageManager 并恢复或新建该用户的 Resource/Vanity/Shop/Bestiary。
+- Resource 变化事件参数为 `(Type, Count=新值)`；StatusWidget 按 type 更新对应标签，
+  Intro 控制 Widget 订阅事件刷新；OutGameSubsystem 监听 Resource/Vanity 变化刷新 ShopData。
+- BestiaryData entries 持有 `const FBeachEnemyConfig*`，不复制展示字段；UI 通过图鉴数据指针
+  读取名称/描述/图标/属性。
+- 独立控制 Widget：`UBeachShopWidget`、`UBeachBestiaryWidget` 为 UUserWidget 子类，
+  ShowShop/ShowBestiary 创建并 Reload，订阅各自数据、绑定商店按钮，CloseOptions/切换时
+  OnDestroy 解绑销毁；IntroWidget 只保留面板容器和 Host 刷新接口。现有 WBP 视觉控件仍
+  位于 Intro WBP 内，由控制 Widget 通过 Host 访问；独立 WBP_Shop/WBP_Bestiary 美术资产
+  属于后续视觉资产重构。
+- 自动化 14 项，包含 SaveGameBackend 的无档/往返/int64/版本忽略/槽隔离/临时存档清理测试。

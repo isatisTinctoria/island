@@ -818,33 +818,10 @@ bool UBeachIntroWidget::Initialize()
 
 void UBeachIntroWidget::Reload(ABeachIntroDirector* InDirector)
 {
-    UnbindDataEvents();
     Director=InDirector;
-    if (UGameInstance* GameInstance=GetGameInstance())
-        IntroOutGame=GameInstance->GetSubsystem<UBeachOutGameSubsystem>();
-    IntroOutGame=GetGameInstance()?GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>():nullptr;
 }
-void UBeachIntroWidget::UnbindDataEvents()
-{
-    if (IntroOutGame.IsValid())
-    {
-        if (auto* Resource=IntroOutGame->GetResourceData(); Resource && IntroResourceHandle.IsValid()) Resource->OnChangedEvent.Remove(IntroResourceHandle);
-        if (auto* Shop=IntroOutGame->GetShopData(); Shop && IntroShopHandle.IsValid()) Shop->OnChangedEvent.Remove(IntroShopHandle);
-        if (auto* Vanity=IntroOutGame->GetVanityData(); Vanity && IntroVanityHandle.IsValid()) Vanity->OnChangedEvent.Remove(IntroVanityHandle);
-        if (auto* Bestiary=IntroOutGame->GetBestiaryData(); Bestiary && IntroBestiaryHandle.IsValid()) Bestiary->OnChangedEvent.Remove(IntroBestiaryHandle);
-    }
-    IntroResourceHandle.Reset(); IntroShopHandle.Reset(); IntroVanityHandle.Reset(); IntroBestiaryHandle.Reset();
-    IntroOutGame.Reset();
-}
-void UBeachIntroWidget::HandleIntroDataChanged()
-{
-    if (bShop || bBestiary) UpdateShopAndBestiary();
-}
-void UBeachIntroWidget::HandleIntroResourceChanged(int32 Key,double Count) { HandleIntroDataChanged(); }
-void UBeachIntroWidget::HandleIntroVanityChanged(int32 Key,int32 OldStatus,int32 NewStatus) { HandleIntroDataChanged(); }
 void UBeachIntroWidget::OnDestroy()
 {
-    UnbindDataEvents();
     if (ShopWidget) { ShopWidget->OnDestroy(); ShopWidget=nullptr; }
     if (BestiaryWidget) { BestiaryWidget->OnDestroy(); BestiaryWidget=nullptr; }
     Director=nullptr;
