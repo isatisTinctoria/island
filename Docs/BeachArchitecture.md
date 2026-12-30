@@ -428,3 +428,27 @@ MakeShared<TData>()
   位于 Intro WBP 内，由控制 Widget 通过 Host 访问；独立 WBP_Shop/WBP_Bestiary 美术资产
   属于后续视觉资产重构。
 - 自动化 14 项，包含 SaveGameBackend 的无档/往返/int64/版本忽略/槽隔离/临时存档清理测试。
+
+## GameMode 表现层拆分（最终）
+
+- `Presentation/BeachHUD`：独立 HUD 类，持有 StatusWidget、控制战斗 HUD 可见性和命中反馈。
+  已删除 StatusWidget 缺失时的旧 Canvas 战斗 HUD fallback；缺少 WidgetClass/CreateWidget
+  失败会输出 `BEACH_HUD_MISSING_STATUS_WIDGET_CLASS` / `BEACH_HUD_STATUS_WIDGET_CREATE_FAILED`。
+- `Presentation/BeachEnemySpawnPresenter`：刷怪布局、分路/高度计算、FindGroundSpawn、
+  SpawnActorDeferred、ConfigureKind/BindData/FinishSpawning、地面回收与安全传送。
+- `Presentation/BeachAreaSkillPresenter`：Firestorm 瞄准/地面探测/Niagara 特效/地面目标筛选，
+  Birds 空中目标搜索/鸟群表现，并提交 `ApplyAreaSkillTargets`。
+- `Presentation/BeachEnemyAbilityPresenter`：蛛网 Caster 查找、射程检查、WebShot 创建和
+  Confirm/Defer 反馈。
+- `ABeachGameMode` 保留战斗会话生命周期、Logic 事件接线、阶段/暂停/结果编排与非 Shipping
+  的开发验证/Demo 逻辑；三个 Presenter 由 GameMode 创建/销毁并持有配置引用。
+
+## 最终回归（33ed014 之后）
+
+- 自动化：14 项全部通过（含 SaveGameBackend）。
+- 自动化 + UI 综合：`CAMPAIGN_SHOP_TEST gold=140 ... items=2,2,2,2`、3 次
+  `CAMPAIGN_SUPPLY used`、`TIMER_PAUSE_TEST elapsed=1.50 stopped_alive=1 running_alive=0
+  remaining=1.00`、`WEB_SHOT_HIT`，0 错误。
+- 完整 `-BeachDemo`：`DEFENCE_RESULT victory=1 kills=83 health=100`、
+  `CAMPAIGN_NOODLES_RECOVERED`、`spawns=83`、0 错误。
+- 视觉 WBP_Shop/WBP_Bestiary 独立资产拆分按后续 UI 视觉任务处理，不影响 GameMode 收尾。
