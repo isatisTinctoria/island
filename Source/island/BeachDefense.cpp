@@ -2,6 +2,7 @@
 #include "Presentation/BeachHUD.h"
 #include "Presentation/BeachEnemySpawnPresenter.h"
 #include "Presentation/BeachAreaSkillPresenter.h"
+#include "Presentation/BeachEnemyAbilityPresenter.h"
 #include "BeachIntro.h"
 #include "Config/BeachConfigIds.h"
 #include "Camera/CameraComponent.h"
@@ -898,6 +899,7 @@ void ABeachGameMode::BeginPlay()
                 {
                     SpawnPresenter=new FBeachEnemySpawnPresenter(this);
                     AreaSkillPresenter=new FBeachAreaSkillPresenter(this);
+                    EnemyAbilityPresenter=new FBeachEnemyAbilityPresenter(this);
                     EnemySpawnRequestedHandle=LogicCluster->OnEnemySpawnRequestedEvent.AddUObject(this,&ABeachGameMode::HandleEnemySpawnRequestedEvent);
                     AreaSkillRequestedHandle=LogicCluster->OnAreaSkillRequestedEvent.AddUObject(this,&ABeachGameMode::HandleAreaSkillRequestedEvent);
                     EnemyWebCastRequestedHandle=LogicCluster->OnEnemyWebCastRequestedEvent.AddUObject(this,&ABeachGameMode::HandleEnemyWebCastRequestedEvent);
@@ -916,6 +918,8 @@ void ABeachGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
     SpawnPresenter=nullptr;
     delete AreaSkillPresenter;
     AreaSkillPresenter=nullptr;
+    delete EnemyAbilityPresenter;
+    EnemyAbilityPresenter=nullptr;
     if (LogicCluster)
     {
         LogicCluster->OnEnemySpawnRequestedEvent.Remove(EnemySpawnRequestedHandle);
@@ -1325,41 +1329,7 @@ void ABeachGameMode::HandleEnemySpawnRequestedEvent(FGuid RequestId,EBeachEnemyK
 #endif
 }void ABeachGameMode::HandleEnemyWebCastRequestedEvent(FGuid EnemyGuid)
 {
-    if (!LogicCluster) return;
-    ABeachEnemy* Caster=nullptr;
-    for (TActorIterator<ABeachEnemy> It(GetWorld());It;++It)
-    {
-        if (It->GetDataGuid()==EnemyGuid && It->data.IsValid() && It->data->GetHp()>0)
-        {
-            Caster=*It;
-            break;
-        }
-    }
-    APawn* Target=UGameplayStatics::GetPlayerPawn(this,0);
-    if (!Caster || !Target)
-    {
-        LogicCluster->DeferEnemyWebCast(EnemyGuid);
-        return;
-    }
-    if (FVector::DistSquared(Target->GetActorLocation(),Caster->GetActorLocation())>=FMath::Square(EnemyPresentationConfig.WebRange))
-    {
-        LogicCluster->DeferEnemyWebCast(EnemyGuid);
-        return;
-    }
-    FActorSpawnParameters Params;
-    Params.Owner=Caster;
-    Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    auto* Shot=GetWorld()->SpawnActor<ABeachWebShot>(Caster->GetActorLocation()+FVector(0,0,40),Caster->GetActorRotation(),Params);
-    if (Shot)
-    {
-        Shot->Initialize(Target,EnemyPresentationConfig.WebProjectileSpeed,EnemyPresentationConfig.WebImpactMargin,EnemyPresentationConfig.WebProjectileLifetime);
-        UE_LOG(LogTemp,Display,TEXT("WEB_SHOT_FIRED enemy=%s"),*EnemyGuid.ToString());
-        LogicCluster->ConfirmEnemyWebCast(EnemyGuid);
-    }
-    else
-    {
-        LogicCluster->DeferEnemyWebCast(EnemyGuid);
-    }
+    if (EnemyAbilityPresenter) EnemyAbilityPresenter->HandleWebCastRequested(EnemyGuid);
 }
 void ABeachGameMode::HandleAreaSkillRequestedEvent(EBeachSupply Supply)
 {

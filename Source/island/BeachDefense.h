@@ -274,6 +274,7 @@ private:
     FDelegateHandle MatchEndedHandle;
     class FBeachEnemySpawnPresenter* SpawnPresenter=nullptr;
     class FBeachAreaSkillPresenter* AreaSkillPresenter=nullptr;
+    class FBeachEnemyAbilityPresenter* EnemyAbilityPresenter=nullptr;
     float CombatStartTime = 0;
     UPROPERTY() TObjectPtr<class ABeachIntroDirector> IntroDirector;
     void InitializeIntro();
