@@ -880,7 +880,6 @@ void ABeachGameMode::BeginPlay()
     bTimerPauseTest=FParse::Param(FCommandLine::Get(),TEXT("BeachTimerPauseTest"));
     bMountPreview=FParse::Param(FCommandLine::Get(),TEXT("BeachMountPreview"));
     bDemo=FParse::Param(FCommandLine::Get(),TEXT("BeachDemo"));
-    if (bDemo) if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance())) Session->LoadProfile(TEXT("_CampaignRegression_"));
     bVerifyView=FParse::Param(FCommandLine::Get(),TEXT("BeachVerifyView")) || FParse::Param(FCommandLine::Get(),TEXT("BeachIntroTest"));
 #endif
 
@@ -1069,10 +1068,9 @@ void ABeachGameMode::ReturnToMenu()
 {
     if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance()))
     {
-        Session->SaveProfile();
         Session->bRestartDirectly=false;
         Session->bReturnToMenu=true;
-        if (Session->Username.IsEmpty()) Session->LoadProfile(TEXT("旅客"));
+        if (Session->Username.IsEmpty()) Session->Username=TEXT("旅客");
     }
     UGameplayStatics::SetGamePaused(this,false);
     UGameplayStatics::OpenLevel(this,FName(*UGameplayStatics::GetCurrentLevelName(this,true)));

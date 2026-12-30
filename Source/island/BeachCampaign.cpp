@@ -60,19 +60,6 @@ void BeachSeatedPose(UPoseableMeshComponent* Rider)
     Align(TEXT("lowerarm_r"),TEXT("hand_r"),FVector(-.12,.82,-.55));
 }
 
-UBeachProfileSave::UBeachProfileSave()
-{
-    Normalize();
-}
-
-void UBeachProfileSave::Normalize()
-{
-    EnemyKills.SetNum(static_cast<int32>(EBeachEnemyKind::Count));
-    Supplies.SetNum(static_cast<int32>(EBeachSupply::Count));
-    Gold=FMath::Max(0,Gold);
-    NoodleTokens=FMath::Max(0,NoodleTokens);
-}
-
 void UBeachPauseWidget::InitializeMode(ABeachGameMode* InMode) { Mode=InMode; }
 
 void UBeachPauseWidget::NativeConstruct()

@@ -88,82 +88,6 @@ namespace
     }
 }
 
-void UBeachTravelSession::Init()
-{
-    Super::Init();
-    Profile=Cast<UBeachProfileSave>(UGameplayStatics::CreateSaveGameObject(UBeachProfileSave::StaticClass()));
-}
-void UBeachTravelSession::LoadProfile(const FString& Name)
-{
-    Username=Name;
-    const FString Slot=FString::Printf(TEXT("BeachPlayer_%08x"),FCrc::StrCrc32(*Name));
-    if (Profile && ProfileSlot==Slot) return;
-    ProfileSlot=Slot;
-    Profile=Cast<UBeachProfileSave>(UGameplayStatics::LoadGameFromSlot(ProfileSlot,0));
-    if (!Profile)
-    {
-        Profile=Cast<UBeachProfileSave>(UGameplayStatics::CreateSaveGameObject(UBeachProfileSave::StaticClass()));
-        Profile->Supplies[0]=1;
-        Profile->Supplies[1]=1;
-    }
-    Profile->Normalize();
-    SaveProfile();
-}
-void UBeachTravelSession::SaveProfile()
-{
-    if (Profile && !ProfileSlot.IsEmpty()) UGameplayStatics::SaveGameToSlot(Profile,ProfileSlot,0);
-}
-void UBeachTravelSession::RecordKill(EBeachEnemyKind Kind)
-{
-    if (!Profile) return;
-    const UBeachDataSubsystem* DataSubsystem=GetSubsystem<UBeachDataSubsystem>();
-    const FBeachEnemyConfig* EnemyConfig=nullptr;
-    if (DataSubsystem)
-        for (const FBeachEnemyConfig* Config:DataSubsystem->GetEnemyConfigs())
-            if (Config && Config->GetConfigId()==BeachEnemyConfigId(Kind)) { EnemyConfig=Config; break; }
-    if (!EnemyConfig) return;
-    Profile->Gold+=EnemyConfig->GoldReward;
-    ++Profile->EnemyKills[static_cast<int32>(Kind)];
-    SaveProfile();
-}
-bool UBeachTravelSession::Purchase(EBeachSupply Supply)
-{
-    if (!Profile || Profile->Gold<BeachSupplySpec(Supply).Price) return false;
-    Profile->Gold-=BeachSupplySpec(Supply).Price;
-    ++Profile->Supplies[static_cast<int32>(Supply)];
-    SaveProfile();
-    return true;
-}
-bool UBeachTravelSession::Consume(EBeachSupply Supply)
-{
-    if (!Profile || Profile->Supplies[static_cast<int32>(Supply)]<=0) return false;
-    --Profile->Supplies[static_cast<int32>(Supply)];
-    SaveProfile();
-    return true;
-}
-void UBeachTravelSession::AwardNoodles()
-{
-    if (!Profile) return;
-    ++Profile->NoodleTokens;
-    SaveProfile();
-}
-bool UBeachTravelSession::ExchangeSkin()
-{
-    if (!Profile || Profile->bSkinUnlocked || Profile->NoodleTokens<1) return false;
-    --Profile->NoodleTokens;
-    Profile->bSkinUnlocked=true;
-    Profile->bSkinEquipped=true;
-    SaveProfile();
-    return true;
-}
-bool UBeachTravelSession::ToggleSkin()
-{
-    if (!Profile || !Profile->bSkinUnlocked) return false;
-    Profile->bSkinEquipped=!Profile->bSkinEquipped;
-    SaveProfile();
-    return true;
-}
-
 ABeachBalloon::ABeachBalloon()
 {
     RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("BasketOrigin"));
@@ -289,13 +213,8 @@ void ABeachIntroDirector::Initialize(ABeachGameMode* InMode, ABeachTurret* InTur
         bTestFlow=true;
         if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance()))
         {
-            Session->LoadProfile(TEXT("_CampaignUiRegression_"));
+            Session->Username=TEXT("_CampaignUiRegression_");
             Username=Session->Username;
-            Session->Profile->Gold=300;
-            Session->Profile->NoodleTokens=1;
-        Session->Profile->bSkinUnlocked=false;
-        Session->Profile->bSkinEquipped=false;
-        for (int32 I=0;I<Session->Profile->EnemyKills.Num();++I) Session->Profile->EnemyKills[I]=I<2?1:0;
         if (auto* OutGame=GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>())
             if (auto* Resource=OutGame->GetResourceData())
             {
@@ -479,7 +398,7 @@ bool ABeachIntroDirector::AcceptUsername(const FString& Name)
     Username=Valid;
     bNameAccepted=true;
     if (auto* Session=Cast<UBeachTravelSession>(GetGameInstance()))
-        Session->LoadProfile(Username);
+        Session->Username=Username;
     StoryPage=0;
     StoryPageTime=0;
     StoryHoldTime=0;
@@ -818,9 +737,17 @@ void ABeachIntroDirector::AdvanceSequence(float DeltaSeconds)
                 if (PhaseTime>6.f && TestCaptured==5)
                 {
                     Click(TEXT("BuyWine")); Click(TEXT("BuySpicy")); Click(TEXT("BuyFire")); Click(TEXT("BuyBirds")); Click(TEXT("BuySkin"));
-                    const auto* Session=Cast<UBeachTravelSession>(GetGameInstance());
-                    const auto* Profile=Session->Profile.Get();
-                    UE_LOG(LogTemp,Display,TEXT("CAMPAIGN_SHOP_TEST gold=%d noodles=%d equipped=%d items=%d,%d,%d,%d"),Profile->Gold,Profile->NoodleTokens,Profile->bSkinEquipped,Profile->Supplies[0],Profile->Supplies[1],Profile->Supplies[2],Profile->Supplies[3]);
+                    const auto* OutGame=GetGameInstance()->GetSubsystem<UBeachOutGameSubsystem>();
+                    const auto* Resource=OutGame?OutGame->GetResourceData():nullptr;
+                    const auto* Vanity=OutGame?OutGame->GetVanityData():nullptr;
+                    UE_LOG(LogTemp,Display,TEXT("CAMPAIGN_SHOP_TEST gold=%d noodles=%d equipped=%d items=%d,%d,%d,%d"),
+                        Resource?static_cast<int32>(Resource->Get(BeachResourceKey::Gold)):0,
+                        Resource?static_cast<int32>(Resource->Get(BeachResourceKey::NoodleToken)):0,
+                        Vanity&&Vanity->GetStatus(BeachResourceKey::Vanity201)==FBeachVanityStatus::DressOn?1:0,
+                        Resource?static_cast<int32>(Resource->Get(BeachResourceKey::SupplyRiceWine)):0,
+                        Resource?static_cast<int32>(Resource->Get(BeachResourceKey::SupplySpicyNoodles)):0,
+                        Resource?static_cast<int32>(Resource->Get(BeachResourceKey::SupplyFirestorm)):0,
+                        Resource?static_cast<int32>(Resource->Get(BeachResourceKey::SupplyBirds)):0);
                     ++TestCaptured;
                 }
                 if (PhaseTime>7.f && TestCaptured==6) { CaptureTestFrame(TEXT("CampaignShopPurchased.png")); ++TestCaptured; }

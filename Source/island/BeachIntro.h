@@ -40,18 +40,6 @@ public:
     UPROPERTY(BlueprintReadWrite) float AimSensitivity = .55f;
     bool bRestartDirectly = false;
     bool bReturnToMenu = false;
-    UPROPERTY(BlueprintReadOnly) TObjectPtr<UBeachProfileSave> Profile;
-    virtual void Init() override;
-    void LoadProfile(const FString& Name);
-    void SaveProfile();
-    void RecordKill(EBeachEnemyKind Kind);
-    bool Purchase(EBeachSupply Supply);
-    bool Consume(EBeachSupply Supply);
-    void AwardNoodles();
-    bool ExchangeSkin();
-    bool ToggleSkin();
-private:
-    FString ProfileSlot;
 };
 
 UCLASS(Blueprintable)
@@ -240,6 +228,5 @@ private:
     float RefreshTime = 0.f;
     TWeakObjectPtr<ABeachGameMode> BoundMode;
 };
-
 
 

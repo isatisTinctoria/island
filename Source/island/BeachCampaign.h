@@ -43,22 +43,6 @@ ISLAND_API const FBeachSupplySpec& BeachSupplySpec(EBeachSupply Supply);
 ISLAND_API UTexture2D* BeachIcon(const FString& Name);
 ISLAND_API void BeachSeatedPose(UPoseableMeshComponent* Rider);
 
-UCLASS()
-class ISLAND_API UBeachProfileSave : public USaveGame
-{
-    GENERATED_BODY()
-public:
-    UBeachProfileSave();
-    UPROPERTY(SaveGame,BlueprintReadOnly) int32 Gold = 0;
-    UPROPERTY(SaveGame,BlueprintReadOnly) int32 NoodleTokens = 0;
-    UPROPERTY(SaveGame,BlueprintReadOnly) TArray<int32> EnemyKills;
-    UPROPERTY(SaveGame,BlueprintReadOnly) TArray<int32> Supplies;
-    UPROPERTY(SaveGame,BlueprintReadOnly) bool bSkinUnlocked = false;
-    UPROPERTY(SaveGame,BlueprintReadOnly) bool bSkinEquipped = false;
-
-    void Normalize();
-};
-
 UCLASS(Blueprintable)
 class ISLAND_API UBeachPauseWidget : public UUserWidget
 {
