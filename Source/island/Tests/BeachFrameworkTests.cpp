@@ -35,6 +35,9 @@
 #include "Logic/BeachBestiaryLogic.h"
 #include "Logic/BeachShopLogic.h"
 #include "Storage/BeachStorageManager.h"
+#include "Storage/BeachSaveGameBackend.h"
+#include "Storage/BeachProfileSaveGame.h"
+#include "Kismet/GameplayStatics.h"
 #include "Time/BeachDateTime.h"
 #include "Time/BeachSessionClock.h"
 
@@ -1156,6 +1159,97 @@ bool FBeachShopLogicTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Shop purchase count survives cache roundtrip"), Loaded->Find(Wine)->PurchaseCount, 1);
     ResourceHandler.DestroyAllData(); VanityHandler.DestroyAllData(); ShopHandler.DestroyAllData();
     TestTrue(TEXT("Shop handlers deinitialize"), ResourceHandler.Deinitialize() && VanityHandler.Deinitialize() && ShopHandler.Deinitialize());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FBeachSaveGameBackendTest,
+    "Beach.Framework.SaveGameBackend",
+    EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBeachSaveGameBackendTest::RunTest(const FString& Parameters)
+{
+    const FString Token = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString Slot = FString::Printf(TEXT("BeachAutoTest_%s"), *Token);
+    const FString OtherSlot = Slot + TEXT("_Other");
+    auto Cleanup = [&Slot, &OtherSlot]()
+    {
+        UGameplayStatics::DeleteGameInSlot(Slot, 0);
+        UGameplayStatics::DeleteGameInSlot(OtherSlot, 0);
+    };
+    Cleanup();
+
+    FBeachSaveGameBackend EmptyBackend(Slot);
+    TArray<FBeachStorageRecord> EmptyRecords;
+    TestTrue(TEXT("Missing save slot loads as empty without error"), EmptyBackend.Load(EmptyRecords));
+    TestTrue(TEXT("Missing save slot has zero records"), EmptyRecords.IsEmpty());
+
+    const FGuid RecordGuid = FGuid::NewGuid();
+    FBeachStorageRecord Record;
+    Record.Guid = RecordGuid;
+    Record.Domain = FName(TEXT("OutGame.Test"));
+    Record.ConfigId = FName(TEXT("AutoTest.Record"));
+    Record.SchemaVersion = 7;
+    FBeachCacheMap Values;
+    Values.emplace("1", FBeachCacheValue(123.5));
+    Record.CacheData.setMap("values", Values);
+    FBeachCacheMap Statuses;
+    Statuses.emplace("201", FBeachCacheValue(static_cast<int32>(2)));
+    Record.CacheData.setMap("statuses", Statuses);
+    FBeachCacheMap Purchases;
+    Purchases.emplace("Shop.Supply.RiceWine", FBeachCacheValue(static_cast<int32>(4)));
+    Record.CacheData.setMap("purchase_counts", Purchases);
+    FBeachCacheMap Kills;
+    Kills.emplace("0", FBeachCacheValue(static_cast<int64>(9000000000LL)));
+    Record.CacheData.setMap("kills", Kills);
+
+    {
+        FBeachSaveGameBackend WriterBackend(Slot);
+        FBeachStorageManager Writer;
+        TestTrue(TEXT("Writer StorageManager initializes with empty slot"), Writer.Initialize(&WriterBackend));
+        TestTrue(TEXT("Record queues successfully"), Writer.QueueSave(Record));
+        Writer.EndFrame();
+        TestTrue(TEXT("Record flushes to the USaveGame backend"), Writer.FlushToDisk());
+        TestTrue(TEXT("Writer has one persisted record"), Writer.NumSavedRecords() == 1);
+        TestFalse(TEXT("Writer is clean after flush"), Writer.IsDirtyForDisk());
+        Writer.Shutdown();
+    }
+
+    {
+        FBeachSaveGameBackend ReaderBackend(Slot);
+        FBeachStorageManager Reader;
+        TestTrue(TEXT("Reader StorageManager loads persisted slot"), Reader.Initialize(&ReaderBackend));
+        TestTrue(TEXT("Reader sees the saved record"), Reader.NumSavedRecords() == 1);
+        const FBeachStorageRecord* Loaded = Reader.FindSaved(RecordGuid);
+        TestTrue(TEXT("Saved record keeps GUID lookup"), Loaded != nullptr);
+        if (Loaded)
+        {
+            TestTrue(TEXT("Record metadata roundtrips"), Loaded->Domain == Record.Domain && Loaded->ConfigId == Record.ConfigId && Loaded->SchemaVersion == 7);
+            FBeachCacheMap Map;
+            TestTrue(TEXT("Double map roundtrips"), Loaded->CacheData.tryGetMap("values", Map) && std::get_if<double>(&Map["1"].Value) && *std::get_if<double>(&Map["1"].Value) == 123.5);
+            TestTrue(TEXT("Int32 map roundtrips"), Loaded->CacheData.tryGetMap("statuses", Map) && std::get_if<int32>(&Map["201"].Value) && *std::get_if<int32>(&Map["201"].Value) == 2);
+            TestTrue(TEXT("String-key int32 map roundtrips"), Loaded->CacheData.tryGetMap("purchase_counts", Map) && std::get_if<int32>(&Map["Shop.Supply.RiceWine"].Value) && *std::get_if<int32>(&Map["Shop.Supply.RiceWine"].Value) == 4);
+            TestTrue(TEXT("Int64 map preserves values above int32"), Loaded->CacheData.tryGetMap("kills", Map) && std::get_if<int64>(&Map["0"].Value) && *std::get_if<int64>(&Map["0"].Value) == 9000000000LL);
+        }
+        Reader.Shutdown();
+    }
+
+    FBeachSaveGameBackend IsolatedBackend(OtherSlot);
+    FBeachStorageManager Isolated;
+    TestTrue(TEXT("Different profile slot initializes"), Isolated.Initialize(&IsolatedBackend));
+    TestTrue(TEXT("Different profile slot is isolated"), Isolated.NumSavedRecords() == 0);
+    Isolated.Shutdown();
+
+    UBeachProfileSaveGame* FutureVersion = NewObject<UBeachProfileSaveGame>();
+    FutureVersion->Version = 2;
+    FutureVersion->RecordLines.Add(TEXT("R|anything|future|version|2"));
+    TestTrue(TEXT("Future-version save can be written for compatibility test"), UGameplayStatics::SaveGameToSlot(FutureVersion, Slot, 0));
+    FBeachSaveGameBackend FutureBackend(Slot);
+    TArray<FBeachStorageRecord> FutureRecords;
+    TestTrue(TEXT("Unsupported save version is ignored without failing load"), FutureBackend.Load(FutureRecords));
+    TestTrue(TEXT("Unsupported save version yields no records"), FutureRecords.IsEmpty());
+
+    Cleanup();
     return true;
 }
 
